@@ -160,16 +160,19 @@ class RunStat:
     Args:
         status: A string of the test status.
     """
-    if status == test_runner_base.PASSED_STATUS:
-      self.passed += 1
-    elif status == test_runner_base.IGNORED_STATUS:
-      self.ignored += 1
-    elif status == test_runner_base.ASSUMPTION_FAILED:
-      self.assumption_failed += 1
-    elif status == test_runner_base.FAILED_STATUS:
-      self.failed += 1
-    elif status == test_runner_base.ERROR_STATUS:
+    if status == test_runner_base.ERROR_STATUS:
       self.run_errors = True
+      return
+
+    status_map = {
+        test_runner_base.PASSED_STATUS: 'passed',
+        test_runner_base.IGNORED_STATUS: 'ignored',
+        test_runner_base.ASSUMPTION_FAILED: 'assumption_failed',
+        test_runner_base.FAILED_STATUS: 'failed',
+    }
+    if status in status_map:
+      attr = status_map[status]
+      setattr(self, attr, getattr(self, attr) + 1)
 
   @property
   def total(self):
@@ -505,6 +508,9 @@ class ResultReporter:
         A string of the host log content.
     """
     if name != atest_tf_test_runner.AtestTradefedTestRunner.NAME:
+      return ''
+
+    if not self.log_path:
       return ''
 
     find_logs = au.find_files(self.log_path, file_name=constants.TF_HOST_LOG)
