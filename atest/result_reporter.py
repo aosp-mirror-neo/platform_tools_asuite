@@ -399,23 +399,21 @@ class ResultReporter:
     Returns:
         A tuple of (tests_ret, failed_sum_inc, run_error_count_inc).
     """
-    tests_ret = atest_enum.ExitCode.SUCCESS
-    failed_sum_inc = 0
-    run_error_count_inc = 0
-
     if groups == UNSUPPORTED_FLAG:
       print(
           f'Pretty output does not support {runner_name}. '
           'See raw output above.',
           file=self.out,
       )
-      return tests_ret, failed_sum_inc, run_error_count_inc
+      return atest_enum.ExitCode.SUCCESS, 0, 0
 
     if groups == FAILURE_FLAG:
-      tests_ret = atest_enum.ExitCode.TEST_FAILURE
-      print(runner_name, 'Crashed. No results to report.', file=self.out)
-      failed_sum_inc = 1
-      return tests_ret, failed_sum_inc, run_error_count_inc
+      print(f'{runner_name} Crashed. No results to report.', file=self.out)
+      return atest_enum.ExitCode.TEST_FAILURE, 1, 0
+
+    tests_ret = atest_enum.ExitCode.SUCCESS
+    failed_sum_inc = 0
+    run_error_count_inc = 0
 
     for group_name, stats in groups.items():
       name = group_name or runner_name
