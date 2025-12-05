@@ -154,6 +154,23 @@ class RunStat:
     # Run errors are not for particular tests, they are runner errors.
     self.run_errors = run_errors
 
+  def update(self, status):
+    """Update stats based on the test status.
+
+    Args:
+        status: A string of the test status.
+    """
+    if status == test_runner_base.PASSED_STATUS:
+      self.passed += 1
+    elif status == test_runner_base.IGNORED_STATUS:
+      self.ignored += 1
+    elif status == test_runner_base.ASSUMPTION_FAILED:
+      self.assumption_failed += 1
+    elif status == test_runner_base.FAILED_STATUS:
+      self.failed += 1
+    elif status == test_runner_base.ERROR_STATUS:
+      self.run_errors = True
+
   @property
   def total(self):
     """Getter for total tests actually ran. Accessed via self.total"""
@@ -588,22 +605,12 @@ class ResultReporter:
     """
     # TODO: b/109822985 - Track group and run estimated totals for updating
     # summary line
-    if test.status == test_runner_base.PASSED_STATUS:
-      self.run_stats.passed += 1
-      group.passed += 1
-    elif test.status == test_runner_base.IGNORED_STATUS:
-      self.run_stats.ignored += 1
-      group.ignored += 1
-    elif test.status == test_runner_base.ASSUMPTION_FAILED:
-      self.run_stats.assumption_failed += 1
-      group.assumption_failed += 1
-    elif test.status == test_runner_base.FAILED_STATUS:
-      self.run_stats.failed += 1
+    self.run_stats.update(test.status)
+    group.update(test.status)
+
+    if test.status == test_runner_base.FAILED_STATUS:
       self.failed_tests.append(test.test_name)
-      group.failed += 1
-    elif test.status == test_runner_base.ERROR_STATUS:
-      self.run_stats.run_errors = True
-      group.run_errors = True
+
     self.run_stats.perf_info.update_perf_info(test)
 
   def _print_header(self, heading):
