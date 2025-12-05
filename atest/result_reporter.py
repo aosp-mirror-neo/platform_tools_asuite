@@ -379,6 +379,17 @@ class ResultReporter:
     )
     return f"{au.delimiter('-', 7)}\nITERATIONS RESULT\n{total_summary}\n"
 
+  def _print_iteration_summaries(self):
+    """Print summaries for iterations if any."""
+    multi_iterations = len(ITER_SUMMARY) > 1
+    for iter_num, summary_list in ITER_SUMMARY.items():
+      if multi_iterations:
+        print(au.mark_blue(f'ITERATION {int(iter_num) + 1}'), file=self.out)
+      for summary in summary_list:
+        print(summary, file=self.out)
+    if multi_iterations:
+      print(self.get_iterations_summary(), file=self.out)
+
   def _process_runner_stats(self, runner_name, groups):
     """Process the stats for a single runner.
 
@@ -444,14 +455,7 @@ class ResultReporter:
     print(f'{au.mark_cyan(f"Summary {device_detail}")}\n', file=self.out)
     print(au.delimiter('-', 7), file=self.out)
 
-    multi_iterations = len(ITER_SUMMARY) > 1
-    for iter_num, summary_list in ITER_SUMMARY.items():
-      if multi_iterations:
-        print(au.mark_blue(f'ITERATION {int(iter_num) + 1}'), file=self.out)
-      for summary in summary_list:
-        print(summary, file=self.out)
-    if multi_iterations:
-      print(self.get_iterations_summary(), file=self.out)
+    self._print_iteration_summaries()
 
     failed_sum = len(self.failed_tests)
     run_error_count = 0
