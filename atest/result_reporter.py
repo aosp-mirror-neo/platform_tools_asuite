@@ -566,6 +566,28 @@ class ResultReporter:
     for key in ['passed', 'failed', 'ignored', 'assumption_failed']:
       ITER_COUNTS[name][key] += getattr(stats, key)
 
+  def _print_module_logs(self, name):
+    """Print the content for the standard error file for a single module.
+
+    Args:
+        name: A string of test name.
+    """
+    if not name or not self.log_path:
+      return
+
+    parts = str(name).split()
+    if len(parts) > 1:
+      log_name = parts[1] + '-stderr_*.txt'
+      module_logs = au.find_files(self.log_path, file_name=log_name)
+      for log_file in module_logs:
+        print(
+            f'  {au.mark_magenta(f"Logs in {Path(log_file).name}:")}',
+            file=self.out,
+        )
+        with open(log_file, 'r', encoding='utf-8') as f:
+          for line in f:
+            print(f'  {line}', end='', file=self.out)
+
   def process_summary(self, name, stats, test_run_name=None):
     """Process the summary line.
 
@@ -604,20 +626,7 @@ class ResultReporter:
         error_label = au.mark_red('(Completed With ERRORS)')
       host_log_content = self._get_tf_host_log_content(name)
 
-      # Print the content for the standard error file for a single module.
-      if name and self.log_path:
-        parts = str(name).split()
-        if len(parts) > 1:
-          log_name = parts[1] + '-stderr_*.txt'
-          module_logs = au.find_files(self.log_path, file_name=log_name)
-          for log_file in module_logs:
-            print(
-                ' ' * 2 + au.mark_magenta(f'Logs in {Path(log_file).name}:'),
-                file=self.out,
-            )
-            with open(log_file, 'r', encoding='utf-8') as f:
-              for line in f:
-                print(' ' * 2 + line, end='', file=self.out)
+      self._print_module_logs(name)
     elif stats.failed == 0:
       passed_label = au.mark_green(passed_label)
     self._update_iter_counts(name, stats)
