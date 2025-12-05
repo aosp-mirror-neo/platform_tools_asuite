@@ -120,7 +120,7 @@ from atest.test_runners import test_runner_base
 
 UNSUPPORTED_FLAG = 'UNSUPPORTED_RUNNER'
 FAILURE_FLAG = 'RUNNER_FAILURE'
-ITER_SUMMARY = {}
+ITER_SUMMARY = defaultdict(list)
 ITER_COUNTS = defaultdict(Counter)
 
 
@@ -366,7 +366,7 @@ class ResultReporter:
           test_run_name = None
         summary = self.process_summary(name, stats, test_run_name=test_run_name)
         run_summary.append(summary)
-    ITER_SUMMARY.setdefault(iteration_num, []).extend(run_summary)
+    ITER_SUMMARY[iteration_num].extend(run_summary)
 
   def get_iterations_summary(self) -> str:
     """Print the combined summary of all the iterations."""
