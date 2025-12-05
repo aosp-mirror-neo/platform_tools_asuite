@@ -109,9 +109,9 @@ from pathlib import Path
 import sys
 import zipfile
 
-from atest import atest_enum
 from atest import atest_utils as au
 from atest import constants
+from atest.atest_enum import DetectType
 from atest.atest_enum import ExitCode
 from atest.crystalball import metric_printer
 from atest.metrics import metrics
@@ -439,7 +439,7 @@ class ResultReporter:
 
     if run_error_count > 0:
       metrics.LocalDetectEvent(
-          detect_type=atest_enum.DetectType.RUN_ERROR_COUNT,
+          detect_type=DetectType.RUN_ERROR_COUNT,
           result=run_error_count,
       )
 
