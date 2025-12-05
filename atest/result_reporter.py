@@ -104,7 +104,8 @@ WmTests:com.android.tradefed.targetprep.UnitTests: Passed: 0, Failed: 0
 (Completed With ERRORS)
 """
 
-import os
+from collections import Counter
+from collections import defaultdict
 from pathlib import Path
 import sys
 import zipfile
@@ -121,7 +122,7 @@ from atest.test_runners import test_runner_base
 UNSUPPORTED_FLAG = 'UNSUPPORTED_RUNNER'
 FAILURE_FLAG = 'RUNNER_FAILURE'
 ITER_SUMMARY = {}
-ITER_COUNTS = {}
+ITER_COUNTS = defaultdict(Counter)
 
 
 class RunStat:
@@ -532,9 +533,8 @@ class ResultReporter:
         name: A string of the test name.
         stats: A RunStat instance.
     """
-    temp = ITER_COUNTS.setdefault(name, {})
     for key in ['passed', 'failed', 'ignored', 'assumption_failed']:
-      temp[key] = temp.get(key, 0) + getattr(stats, key)
+      ITER_COUNTS[name][key] += getattr(stats, key)
 
   def process_summary(self, name, stats, test_run_name=None):
     """Process the summary line.
