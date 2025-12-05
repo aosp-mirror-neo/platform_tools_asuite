@@ -110,10 +110,9 @@ from pathlib import Path
 import sys
 import zipfile
 
+from atest import atest_enum
 from atest import atest_utils as au
 from atest import constants
-from atest.atest_enum import DetectType
-from atest.atest_enum import ExitCode
 from atest.crystalball import metric_printer
 from atest.metrics import metrics
 from atest.test_runners import atest_tf_test_runner
@@ -177,7 +176,7 @@ class RunStat:
 
   @property
   def total(self):
-    """Getter for total tests actually ran. Accessed via self.total"""
+    """Getter for total tests actually ran. Accessed via self.total."""
     return self.passed + self.failed
 
 
@@ -400,7 +399,7 @@ class ResultReporter:
     Returns:
         A tuple of (tests_ret, failed_sum_inc, run_error_count_inc).
     """
-    tests_ret = ExitCode.SUCCESS
+    tests_ret = atest_enum.ExitCode.SUCCESS
     failed_sum_inc = 0
     run_error_count_inc = 0
 
@@ -413,7 +412,7 @@ class ResultReporter:
       return tests_ret, failed_sum_inc, run_error_count_inc
 
     if groups == FAILURE_FLAG:
-      tests_ret = ExitCode.TEST_FAILURE
+      tests_ret = atest_enum.ExitCode.TEST_FAILURE
       print(runner_name, 'Crashed. No results to report.', file=self.out)
       failed_sum_inc = 1
       return tests_ret, failed_sum_inc, run_error_count_inc
@@ -422,11 +421,11 @@ class ResultReporter:
       name = group_name if group_name else runner_name
       summary = self.process_summary(name, stats)
       if stats.failed > 0:
-        tests_ret = ExitCode.TEST_FAILURE
+        tests_ret = atest_enum.ExitCode.TEST_FAILURE
       if stats.run_errors:
         run_error_count_inc += 1
         if not self.runner_errors_as_warnings:
-          tests_ret = ExitCode.TEST_FAILURE
+          tests_ret = atest_enum.ExitCode.TEST_FAILURE
           failed_sum_inc += 1 if not stats.failed else 0
       if not ITER_SUMMARY:
         print(summary, file=self.out)
@@ -442,7 +441,7 @@ class ResultReporter:
     """
     if self.collect_only:
       return self.print_collect_tests()
-    tests_ret = ExitCode.SUCCESS
+    tests_ret = atest_enum.ExitCode.SUCCESS
     if not self.runners:
       return tests_ret
     if not self.device_count:
@@ -463,21 +462,21 @@ class ResultReporter:
       ret, failed_inc, error_inc = self._process_runner_stats(
           runner_name, groups
       )
-      if ret != ExitCode.SUCCESS:
+      if ret != atest_enum.ExitCode.SUCCESS:
         tests_ret = ret
       failed_sum += failed_inc
       run_error_count += error_inc
 
     if run_error_count > 0:
       metrics.LocalDetectEvent(
-          detect_type=DetectType.RUN_ERROR_COUNT,
+          detect_type=atest_enum.DetectType.RUN_ERROR_COUNT,
           result=run_error_count,
       )
 
     self.run_stats.perf_info.print_perf_info()
     print(file=self.out)
     if UNSUPPORTED_FLAG not in self.runners.values():
-      if tests_ret == ExitCode.SUCCESS:
+      if tests_ret == atest_enum.ExitCode.SUCCESS:
         if run_error_count > 0:
           print(
               au.mark_yellow(
@@ -512,7 +511,7 @@ class ResultReporter:
         0 if all tests collection done.
     """
     if not self.runners:
-      return ExitCode.SUCCESS
+      return atest_enum.ExitCode.SUCCESS
     print(
         f'\n{au.mark_cyan("Summary: "+ constants.COLLECT_TESTS_ONLY)}',
         file=self.out,
@@ -522,7 +521,7 @@ class ResultReporter:
       for group_name, _ in groups.items():
         name = group_name if group_name else runner_name
         print(name, file=self.out)
-    return ExitCode.SUCCESS
+    return atest_enum.ExitCode.SUCCESS
 
   def print_failed_tests(self):
     """Print the failed tests if any."""
