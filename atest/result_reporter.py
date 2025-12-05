@@ -547,13 +547,13 @@ class ResultReporter:
     if not find_logs:
       return ''
 
-    host_log_content = au.mark_red('\n\nTradefederation host log:\n')
+    host_log_content = [au.mark_red('\n\nTradefederation host log:\n')]
     for tf_log in find_logs:
       if zipfile.is_zipfile(tf_log):
-        host_log_content += au.extract_zip_text(tf_log)
+        host_log_content.append(au.extract_zip_text(tf_log))
       else:
-        host_log_content += Path(tf_log).read_text(encoding='utf-8')
-    return host_log_content
+        host_log_content.append(Path(tf_log).read_text(encoding='utf-8'))
+    return ''.join(host_log_content)
 
   def _update_iter_counts(self, name, stats):
     """Update the iteration counts with the stats of the current test run.
