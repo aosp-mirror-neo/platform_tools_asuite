@@ -680,6 +680,19 @@ class ResultReporter:
     title = self._get_group_name(test) or test.runner_name
     self._print_header(title)
 
+  def _print_run_header_if_needed(self, test):
+    """Print the test run header if the test run has changed.
+
+    Args:
+        test: A TestResult namedtuple.
+    """
+    if not self.pre_test or (test.test_run_name != self.pre_test.test_run_name):
+      print(
+          f'{au.mark_blue(test.test_run_name)} ({test.group_total} '
+          f'{"Test" if test.group_total == 1 else "Tests"})',
+          file=self.out,
+      )
+
   # pylint: disable=too-many-branches
   def _print_result(self, test):
     """Print the results of a single test.
@@ -692,12 +705,7 @@ class ResultReporter:
     """
     if self.silent:
       return
-    if not self.pre_test or (test.test_run_name != self.pre_test.test_run_name):
-      print(
-          f'{au.mark_blue(test.test_run_name)} ({test.group_total} '
-          f'{"Test" if test.group_total == 1 else "Tests"})',
-          file=self.out,
-      )
+    self._print_run_header_if_needed(test)
     if test.status == test_runner_base.ERROR_STATUS:
       print(f'RUNNER ERROR: {test.details}\n', file=self.out)
       self.pre_test = test
