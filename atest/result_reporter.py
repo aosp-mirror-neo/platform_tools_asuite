@@ -580,11 +580,12 @@ class ResultReporter:
       log_name = parts[1] + '-stderr_*.txt'
       module_logs = au.find_files(self.log_path, file_name=log_name)
       for log_file in module_logs:
+        log_path = Path(log_file)
         print(
-            f'  {au.mark_magenta(f"Logs in {Path(log_file).name}:")}',
+            f'  {au.mark_magenta(f"Logs in {log_path.name}:")}',
             file=self.out,
         )
-        with open(log_file, 'r', encoding='utf-8') as f:
+        with log_path.open('r', encoding='utf-8') as f:
           for line in f:
             print(f'  {line}', end='', file=self.out)
 
