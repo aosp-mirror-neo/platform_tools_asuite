@@ -406,7 +406,7 @@ class ResultReporter:
     if groups == UNSUPPORTED_FLAG:
       print(
           f'Pretty output does not support {runner_name}. '
-          r'See raw output above.',
+          'See raw output above.',
           file=self.out,
       )
       return tests_ret, failed_sum_inc, run_error_count_inc
