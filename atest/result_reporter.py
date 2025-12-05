@@ -357,7 +357,7 @@ class ResultReporter:
       if groups == UNSUPPORTED_FLAG or groups == FAILURE_FLAG:
         continue
       for group_name, stats in groups.items():
-        name = group_name if group_name else runner_name
+        name = group_name or runner_name
         # If `name` contains all information in `test_run_name`, do not
         # attach the test run name.
         if self.all_test_results[-1].test_run_name not in name:
@@ -418,7 +418,7 @@ class ResultReporter:
       return tests_ret, failed_sum_inc, run_error_count_inc
 
     for group_name, stats in groups.items():
-      name = group_name if group_name else runner_name
+      name = group_name or runner_name
       summary = self.process_summary(name, stats)
       if stats.failed > 0:
         tests_ret = atest_enum.ExitCode.TEST_FAILURE
@@ -520,7 +520,7 @@ class ResultReporter:
     print(au.delimiter('-', 26), file=self.out)
     for runner_name, groups in self.runners.items():
       for group_name, _ in groups.items():
-        name = group_name if group_name else runner_name
+        name = group_name or runner_name
         print(name, file=self.out)
     return atest_enum.ExitCode.SUCCESS
 
