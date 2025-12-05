@@ -426,7 +426,8 @@ class ResultReporter:
         run_error_count_inc += 1
         if not self.runner_errors_as_warnings:
           tests_ret = atest_enum.ExitCode.TEST_FAILURE
-          failed_sum_inc += 1 if not stats.failed else 0
+          if not stats.failed:
+            failed_sum_inc += 1
       if not ITER_SUMMARY:
         print(summary, file=self.out)
 
