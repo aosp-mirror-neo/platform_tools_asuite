@@ -379,6 +379,49 @@ class ResultReporter:
     )
     return f"{au.delimiter('-', 7)}\nITERATIONS RESULT\n{total_summary}\n"
 
+  def _process_runner_stats(self, runner_name, groups):
+    """Process the stats for a single runner.
+
+    Args:
+        runner_name: A string of the runner name.
+        groups: A dictionary of groups or a flag string.
+
+    Returns:
+        A tuple of (tests_ret, failed_sum_inc, run_error_count_inc).
+    """
+    tests_ret = ExitCode.SUCCESS
+    failed_sum_inc = 0
+    run_error_count_inc = 0
+
+    if groups == UNSUPPORTED_FLAG:
+      print(
+          f'Pretty output does not support {runner_name}. '
+          r'See raw output above.',
+          file=self.out,
+      )
+      return tests_ret, failed_sum_inc, run_error_count_inc
+
+    if groups == FAILURE_FLAG:
+      tests_ret = ExitCode.TEST_FAILURE
+      print(runner_name, 'Crashed. No results to report.', file=self.out)
+      failed_sum_inc = 1
+      return tests_ret, failed_sum_inc, run_error_count_inc
+
+    for group_name, stats in groups.items():
+      name = group_name if group_name else runner_name
+      summary = self.process_summary(name, stats)
+      if stats.failed > 0:
+        tests_ret = ExitCode.TEST_FAILURE
+      if stats.run_errors:
+        run_error_count_inc += 1
+        if not self.runner_errors_as_warnings:
+          tests_ret = ExitCode.TEST_FAILURE
+          failed_sum_inc += 1 if not stats.failed else 0
+      if not ITER_SUMMARY:
+        print(summary, file=self.out)
+
+    return tests_ret, failed_sum_inc, run_error_count_inc
+
   # pylint: disable=too-many-branches
   def print_summary(self):
     """Print summary of all test runs.
@@ -413,30 +456,13 @@ class ResultReporter:
     failed_sum = len(self.failed_tests)
     run_error_count = 0
     for runner_name, groups in self.runners.items():
-      if groups == UNSUPPORTED_FLAG:
-        print(
-            f'Pretty output does not support {runner_name}. '
-            r'See raw output above.',
-            file=self.out,
-        )
-        continue
-      if groups == FAILURE_FLAG:
-        tests_ret = ExitCode.TEST_FAILURE
-        print(runner_name, 'Crashed. No results to report.', file=self.out)
-        failed_sum += 1
-        continue
-      for group_name, stats in groups.items():
-        name = group_name if group_name else runner_name
-        summary = self.process_summary(name, stats)
-        if stats.failed > 0:
-          tests_ret = ExitCode.TEST_FAILURE
-        if stats.run_errors:
-          run_error_count += 1
-          if not self.runner_errors_as_warnings:
-            tests_ret = ExitCode.TEST_FAILURE
-            failed_sum += 1 if not stats.failed else 0
-        if not ITER_SUMMARY:
-          print(summary, file=self.out)
+      ret, failed_inc, error_inc = self._process_runner_stats(
+          runner_name, groups
+      )
+      if ret != ExitCode.SUCCESS:
+        tests_ret = ret
+      failed_sum += failed_inc
+      run_error_count += error_inc
 
     if run_error_count > 0:
       metrics.LocalDetectEvent(
