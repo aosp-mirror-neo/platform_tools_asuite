@@ -106,6 +106,8 @@ WmTests:com.android.tradefed.targetprep.UnitTests: Passed: 0, Failed: 0
 
 from collections import Counter
 from collections import defaultdict
+from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
 import sys
 import zipfile
@@ -124,35 +126,20 @@ ITER_SUMMARY = defaultdict(list)
 ITER_COUNTS = defaultdict(Counter)
 
 
+@dataclass
 class RunStat:
   """Class for storing stats of a test run."""
 
-  def __init__(
-      self,
-      passed: int = 0,
-      failed: int = 0,
-      ignored: int = 0,
-      run_errors: bool = False,
-      assumption_failed: int = 0,
-  ):
-    """Initialize a new instance of RunStat class.
-
-    Args:
-        passed: Count of passing tests.
-        failed: Count of failed tests.
-        ignored: Count of ignored tests.
-        run_errors: A boolean if there were run errors
-        assumption_failed: Count of assumption failure tests.
-    """
-    # TODO: b/109822985 - Track group and run estimated totals for updating
-    # summary line
-    self.passed = passed
-    self.failed = failed
-    self.ignored = ignored
-    self.assumption_failed = assumption_failed
-    self.perf_info = metric_printer.PerfInfo()
-    # Run errors are not for particular tests, they are runner errors.
-    self.run_errors = run_errors
+  passed: int = 0
+  failed: int = 0
+  ignored: int = 0
+  run_errors: bool = False
+  assumption_failed: int = 0
+  perf_info: metric_printer.PerfInfo = field(
+      default_factory=metric_printer.PerfInfo
+  )
+  # TODO: b/109822985 - Track group and run estimated totals for updating
+  # summary line
 
   def update(self, status):
     """Update stats based on the test status.
