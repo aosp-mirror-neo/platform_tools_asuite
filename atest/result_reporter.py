@@ -517,6 +517,8 @@ class ResultReporter:
     )
     print(au.delimiter('-', 26), file=self.out)
     for runner_name, groups in self.runners.items():
+      if groups == UNSUPPORTED_FLAG or groups == FAILURE_FLAG:
+        continue
       for group_name, _ in groups.items():
         name = group_name or runner_name
         print(name, file=self.out)
