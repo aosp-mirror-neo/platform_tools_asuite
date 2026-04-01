@@ -59,6 +59,7 @@ from atest import result_reporter
 from atest import rollout_control
 from atest import test_runner_handler
 from atest.atest_enum import DetectType
+from atest.atest_enum import EarlyDeviceCheckCacheStat
 from atest.atest_enum import ExitCode
 from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
 from atest.atest_execution_info import create_symlink_to_result
@@ -1361,6 +1362,10 @@ class _AtestMain:
         logging.debug('Using cached test infos for early device check.')
         _validate_adb_devices(self._args, cached_test_infos)
         if all_tests_cached:
+          metrics.LocalDetectEvent(
+              detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
+              result=EarlyDeviceCheckCacheStat.TEST_INFO_CACHE_HIT,
+          )
           return None
 
     if not atest_utils.get_product_out('module-info.json').is_file():
@@ -1375,7 +1380,6 @@ class _AtestMain:
     if not temp_mod_info:
       logging.debug('Could not load module info for early check, deferring.')
       return None
-
     translator = cli_translator.CLITranslator(
         mod_info=temp_mod_info,
         print_cache_msg=False,
@@ -1386,7 +1390,16 @@ class _AtestMain:
 
     if not temp_test_infos:
       logging.debug('No tests found in early translation, deferring device check.')
+      metrics.LocalDetectEvent(
+          detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
+          result=EarlyDeviceCheckCacheStat.CACHE_MISS,
+      )
       return None
+    else:
+      metrics.LocalDetectEvent(
+          detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
+          result=EarlyDeviceCheckCacheStat.MODULE_INFO_CACHE_HIT,
+      )
 
     _validate_adb_devices(self._args, temp_test_infos)
     return None

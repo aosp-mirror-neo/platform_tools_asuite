@@ -28,6 +28,14 @@ class ModuleInfoAutoRebuildTriggerStat(IntEnum):
 
 
 @unique
+class EarlyDeviceCheckCacheStat(IntEnum):
+  """Enum for early device check cache stat."""
+  TEST_INFO_CACHE_HIT = 1
+  MODULE_INFO_CACHE_HIT = 2
+  CACHE_MISS = 3
+
+
+@unique
 class DetectType(IntEnum):
   """Enum for local_detect_event detection types."""
 
@@ -149,7 +157,9 @@ class DetectType(IntEnum):
   DEVICE_OFFLINE = 73
   # The stat of module info auto rebuild.
   MODULE_INFO_AUTO_REBUILD_TRIGGER_STAT = 74
-  # Next expansion: 75
+  # The stat of early device check.
+  EARLY_DEVICE_CHECK_CACHE_STAT = 75
+  # Next expansion: 76
 
 
 @unique
