@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-cc_test_host {
+cc_test {
     name: "deviceless_cc_test",
     srcs: ["deviceless_cc_test.cpp"],
 
+    host_supported: true,
     gtest: true,
     compile_multilib: "first",
     test_options: {

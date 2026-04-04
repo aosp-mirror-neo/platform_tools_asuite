@@ -23,7 +23,7 @@ cc_test {
         "-Wall",
         "-Werror",
     ],
-    host_supported: true,
+    host_supported: false,
     test_options: {
         unit_test: false,
     },
