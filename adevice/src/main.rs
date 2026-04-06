@@ -22,15 +22,18 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
+fn is_agentic_invocation() -> bool {
+    std::env::var("GEMINI_CLI").ok().as_deref() == Some("1")
+        || std::env::var("ANTIGRAVITY_AGENT").ok().as_deref() == Some("1")
+}
+
 fn main() -> Result<()> {
     let total_time = std::time::Instant::now();
     let host = RealHost::new();
 
     let mut args: Vec<String> = std::env::args().collect();
-    if std::env::var("GEMINI_CLI").ok().as_deref() == Some("1")
-        && !args.iter().any(|arg| arg == "-q" || arg == "--quiet")
-    {
-        println!("Adding --quiet because we're running under gemini-cli ('GEMINI_CLI=1')");
+    if is_agentic_invocation() && !args.iter().any(|arg| arg == "-q" || arg == "--quiet") {
+        println!("Adding --quiet because we're running under an agentic tool");
         args.push("--quiet".to_string());
     }
     let cli = cli::Cli::parse_from(args);

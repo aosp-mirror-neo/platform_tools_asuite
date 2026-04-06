@@ -442,7 +442,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         not extra_args.get(constants.VERBOSE, False)
         and atest_utils.is_atty_terminal()
         and rollout_control.rolling_tf_subprocess_output.is_enabled()
-        and os.environ.get('GEMINI_CLI', '0') != '1'
+        and not atest_utils.is_agentic_invocation()
     )
 
     logging.debug('Running test: %s', run_cmds[0])

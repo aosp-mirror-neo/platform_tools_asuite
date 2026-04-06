@@ -279,8 +279,13 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
             'atest.test_runners.mobly_test_runner.atest_sponge_client.AtestSpongeClient',
             autospec=True,
         ),
+        # Ensure consistent testing regardless of execution environment.
+        mock.patch.dict(
+            'os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'}
+        ),
     ]
     self.mock_sponge_client_cls = self.patchers[0].start()
+    self.patchers[1].start()
     self.runner = mobly_test_runner.MoblyTestRunner(RESULTS_DIR, extra_args={})
     self.tinfo = test_info.TestInfo(
         test_name=TEST_NAME,

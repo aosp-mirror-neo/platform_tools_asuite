@@ -255,7 +255,7 @@ def _configure_logging(results_dir: str):
       logger,
       stdout_log_level,
       sys.stdout,
-      silent_mode=os.environ.get('GEMINI_CLI', '0') == '1',
+      silent_mode=atest_utils.is_agentic_invocation(),
   )
   sys.stderr = _StreamToLogger(
       logger, stderr_log_level, sys.stderr, silent_mode=False

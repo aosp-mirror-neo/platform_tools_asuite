@@ -101,6 +101,8 @@ RESULT_ASSUMPTION_FAILED_TEST = _test_result(
 class ResultReporterUnittests(unittest.TestCase):
   """Unit tests for result_reporter.py"""
 
+  # Ensure consistent testing regardless of execution environment.
+  @mock.patch.dict('os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'})
   def setUp(self):
     self.rr = result_reporter.ResultReporter()
 
@@ -360,16 +362,19 @@ class ResultReporterUnittests(unittest.TestCase):
   @mock.patch.object(atest_configs, 'GLOBAL_ARGS', DEFAULT_ARGS)
   def test_print_summary_ret_val_err_stat_with_run_error_downgraded(self):
     """Test print_summary method's return value."""
-    reporter = result_reporter.ResultReporter(runner_errors_as_warnings=True)
-    # PASS Case
-    reporter.process_test_result(RESULT_PASSED_TEST)
-    self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
-    # PASS Case + Fail Case
-    reporter.process_test_result(RESULT_RUN_FAILURE)
-    self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
-    # PASS Case + Fail Case + PASS Case
-    reporter.process_test_result(RESULT_PASSED_TEST_MODULE_2)
-    self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
+    with mock.patch.dict(
+        'os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'}
+    ):
+      reporter = result_reporter.ResultReporter(runner_errors_as_warnings=True)
+      # PASS Case
+      reporter.process_test_result(RESULT_PASSED_TEST)
+      self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
+      # PASS Case + Fail Case
+      reporter.process_test_result(RESULT_RUN_FAILURE)
+      self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
+      # PASS Case + Fail Case + PASS Case
+      reporter.process_test_result(RESULT_PASSED_TEST_MODULE_2)
+      self.assertEqual(atest_enum.ExitCode.SUCCESS, reporter.print_summary())
 
   def test_collect_tests_only_no_throw(self):
     rr = result_reporter.ResultReporter(collect_only=True)
