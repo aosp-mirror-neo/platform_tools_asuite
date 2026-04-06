@@ -590,6 +590,12 @@ def create_atest_arg_parser():
       ),
   )
 
+  parser.add_argument(
+      '--fast-run',
+      action='store_true',
+      help='Run tests (currently instrumentation tests only) in fast run mode by bypassing TradeFed.',
+  )
+
   # This arg actually doesn't consume anything, it's primarily used for
   # the help description and creating custom_args in the NameSpace object.
   parser.add_argument(
