@@ -243,7 +243,7 @@ class ResultReporter:
     self.test_result_link = None
     self.device_count = 0
     self.wait_for_debugger = wait_for_debugger
-    self._print_all_using_stderr = os.getenv('GEMINI_CLI', '0') == '1'
+    self._print_all_using_stderr = au.is_agentic_invocation()
     self._args = args
     self._test_infos = test_infos or []
 

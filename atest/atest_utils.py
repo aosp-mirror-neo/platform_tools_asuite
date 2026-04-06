@@ -668,6 +668,14 @@ def is_atty_terminal() -> bool:
   return getattr(_original_sys_stdout, 'isatty', lambda: False)()
 
 
+def is_agentic_invocation() -> bool:
+  """Returns True if the current invocation is from an agentic tool."""
+  return (
+      os.environ.get('GEMINI_CLI', '0') == '1'
+      or os.environ.get('ANTIGRAVITY_AGENT', '0') == '1'
+  )
+
+
 def _has_colors(stream):
   """Check the output stream is colorful.
 
