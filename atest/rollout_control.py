@@ -262,9 +262,4 @@ early_device_check = RolloutControlledFeature(
     env_control_flag='EARLY_DEVICE_CHECK',
     feature_id=7,
     randomization_type=_RandomizationType.BY_RUN_ID,
-    print_message=(
-        'You are selected to use the feature of fast failing upon no device'
-        ' detection for device tests. Please feel free to report to'
-        ' b/495505638 if you find any issues.'
-    ),
 )
