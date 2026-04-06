@@ -415,7 +415,7 @@ def _validate_exec_mode(
     args.host = host_only_test_detected
 
 
-def _validate_adb_devices(args, test_infos):
+def _validate_adb_devices(args, test_infos, is_early_check=False):
   """Validate the availability of connected devices via adb command.
 
   Exit the program with error code if device tests are requested but no device
@@ -424,6 +424,8 @@ def _validate_adb_devices(args, test_infos):
   Args:
       args: parsed args object.
       test_infos: A list of TestInfo objects.
+      is_early_check: True if this is an early check based on cache. Default to
+        False.
   """
   # No need to check device availability if the user does not acquire to test.
   if not parse_steps(args).test:
@@ -439,19 +441,29 @@ def _validate_adb_devices(args, test_infos):
         if x.get_supported_exec_mode() != constants.DEVICELESS_TEST
     ]
 
+    early_check_notice = ''
+    if is_early_check:
+      early_check_notice = '\n' + atest_utils.mark_green(
+          'Note: This is an early device check based on old cache. If you'
+          ' changed the test type from device test to host or believe this'
+          ' check is wrong, please use -c to clear the cache and run'
+          ' again.'
+      )
+
     if (
         not any((args.host, args.start_avd, args.acloud_create))
         and not atest_utils.get_adb_devices()
     ):
       err_msg = (
           f'Stop running test(s): {", ".join(device_tests)} require a device.'
+          f'{early_check_notice}'
       )
       _handle_no_device_error(err_msg, ExitCode.DEVICE_NOT_FOUND)
 
     if atest_utils.are_all_devices_offline():
       err_msg = (
           f'Stop running test(s): {", ".join(device_tests)}, '
-          'all devices are offline.'
+          f'all devices are offline.{early_check_notice}'
       )
       metrics.LocalDetectEvent(detect_type=DetectType.DEVICE_OFFLINE, result=1)
       _handle_no_device_error(err_msg, ExitCode.DEVICE_OFFLINE)
@@ -1360,7 +1372,7 @@ class _AtestMain:
 
       if cached_test_infos:
         logging.debug('Using cached test infos for early device check.')
-        _validate_adb_devices(self._args, cached_test_infos)
+        _validate_adb_devices(self._args, cached_test_infos, is_early_check=True)
         if all_tests_cached:
           metrics.LocalDetectEvent(
               detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
@@ -1401,7 +1413,7 @@ class _AtestMain:
           result=EarlyDeviceCheckCacheStat.MODULE_INFO_CACHE_HIT,
       )
 
-    _validate_adb_devices(self._args, temp_test_infos)
+    _validate_adb_devices(self._args, temp_test_infos, is_early_check=True)
     return None
 
   def _async_early_device_check(self, queue: multiprocessing.Queue):

@@ -694,7 +694,7 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
 
-    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a', 'test_info_b'])
+    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a', 'test_info_b'], is_early_check=True)
     mock_get_product_out.assert_not_called()
 
   @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
@@ -713,7 +713,7 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
 
-    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a'])
+    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a'], is_early_check=True)
 
     mock_load_module_info.assert_called_once()
 
@@ -798,7 +798,7 @@ class AtestMainUnitTests(unittest.TestCase):
     pseudo_atest_main._args = atest_main._parse_args(argv=[])
     pseudo_atest_main._steps = atest_main.parse_steps(pseudo_atest_main._args)
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
-    _mock_validate.assert_called_once_with(pseudo_atest_main._args, ['fake_test_info'])
+    _mock_validate.assert_called_once_with(pseudo_atest_main._args, ['fake_test_info'], is_early_check=True)
 
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=True
