@@ -49,6 +49,7 @@ import zipfile
 
 from atest import atest_decorator
 from atest import constants
+from atest.test_finders import test_info
 from atest.atest_enum import DetectType, ExitCode, FilterType
 from atest.metrics import metrics
 from atest.metrics import metrics_utils
@@ -2475,3 +2476,105 @@ def _send_build_condition_metrics(
     other_condition = False
   if other_condition:
     send_data(other)
+
+def flatten_test_infos(test_infos):
+  """Sort and group test_infos by module_name and sort and group filters
+
+  by class name.
+
+      Example of three test_infos in a set:
+          Module1, {(classA, {})}
+          Module1, {(classB, {Method1})}
+          Module1, {(classB, {Method2}}
+      Becomes a set with one element:
+          Module1, {(ClassA, {}), (ClassB, {Method1, Method2})}
+      Where:
+            Each line is a test_info namedtuple
+            {} = Frozenset
+            () = TestFilter namedtuple
+
+  Args:
+      test_infos: A list of TestInfo namedtuples.
+
+  Returns:
+      A list of TestInfos flattened.
+  """
+  results = []
+  for module, group in sort_and_group(
+      test_infos, lambda x: x.test_name
+  ):
+
+    # module is a string, group is a generator of grouped TestInfos.
+    # Module Test, so flatten test_infos:
+    no_filters = False
+    filters = set()
+    test_runner = None
+    test_finder = None
+    build_targets = set()
+    data = {}
+    module_args = []
+    for test_info_i in group:
+      data.update(test_info_i.data)
+      # Extend data with constants.TI_MODULE_ARG instead of
+      # overwriting.
+      module_args.extend(test_info_i.data.get(constants.TI_MODULE_ARG, []))
+      test_runner = test_info_i.test_runner
+      test_finder = test_info_i.test_finder
+      build_targets |= test_info_i.build_targets
+      test_filters = test_info_i.data.get(constants.TI_FILTER)
+      if not test_filters or no_filters:
+        # test_info wants whole module run, so hardcode no filters.
+        no_filters = True
+        filters = set()
+        continue
+      filters |= test_filters
+    if module_args:
+      data[constants.TI_MODULE_ARG] = module_args
+    data[constants.TI_FILTER] = flatten_test_filters(filters)
+    results.append(
+        test_info.TestInfo(
+            test_name=module,
+            test_runner=test_runner,
+            test_finder=test_finder,
+            build_targets=build_targets,
+            data=data,
+        )
+    )
+  return results
+
+def flatten_test_filters(filters):
+  """Sort and group test_filters by class_name.
+
+      Example of three test_filters in a frozenset:
+          classA, {}
+          classB, {Method1}
+          classB, {Method2}
+      Becomes a frozenset with these elements:
+          classA, {}
+          classB, {Method1, Method2}
+      Where:
+          Each line is a TestFilter namedtuple
+          {} = Frozenset
+
+  Args:
+      filters: A frozenset of test_filters.
+
+  Returns:
+      A frozenset of test_filters flattened.
+  """
+  results = set()
+  for class_name, group in sort_and_group(
+      filters, lambda x: x.class_name
+  ):
+
+    # class_name is a string, group is a generator of TestFilters
+    assert class_name is not None
+    methods = set()
+    for test_filter in group:
+      if not test_filter.methods:
+        # Whole class should be run
+        methods = set()
+        break
+      methods |= test_filter.methods
+    results.add(test_info.TestFilter(class_name, frozenset(methods)))
+  return frozenset(results)
