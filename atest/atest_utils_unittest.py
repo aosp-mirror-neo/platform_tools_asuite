@@ -1146,6 +1146,42 @@ class AtestUtilsUnittests(unittest.TestCase):
     expect_types = set([FilterType.WILDCARD_FILTER.value])
     self.assertEqual(atest_utils.get_filter_types(filters), expect_types)
 
+  @mock.patch('os.path.exists')
+  @mock.patch('subprocess.run')
+  def test_get_package_and_runner(self, mock_run, mock_exists):
+    """Test get_package_and_runner function."""
+    mock_exists.return_value = True
+
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    package, runner = atest_utils.get_package_and_runner('/path/to/apk')
+
+    self.assertEqual(package, 'com.example.android.test')
+    self.assertEqual(runner, 'androidx.test.runner.AndroidJUnitRunner')
+
+  def test_get_package_and_runner_file_not_exist(self):
+    """Test get_package_and_runner when file does not exist."""
+    with mock.patch('os.path.exists', return_value=False):
+      package, runner = atest_utils.get_package_and_runner('/non/existent/apk')
+      self.assertEqual(package, '')
+      self.assertEqual(runner, '')
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_get_package_and_runner_aapt_fail(self, mock_run, _):
+    """Test get_package_and_runner when aapt fails."""
+    mock_run.side_effect = subprocess.CalledProcessError(1, 'aapt')
+    package, runner = atest_utils.get_package_and_runner('/path/to/apk')
+    self.assertEqual(package, '')
+    self.assertEqual(runner, '')
+
   @mock.patch(
       'subprocess.check_output',
       return_value=b'127.0.0.1:40623\toffline\n127.0.0.1:40625\toffline\n',
