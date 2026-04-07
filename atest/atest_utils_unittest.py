@@ -1360,5 +1360,24 @@ FAILED            : 0
     self.assertEqual(actual_elapsed_time, expected_elapsed_time)
 
 
+  def test_flatten_test_filters_simple(self):
+    from atest.test_finders import test_info
+    f1 = test_info.TestFilter("ClassA", frozenset(["Method1"]))
+    f2 = test_info.TestFilter("ClassA", frozenset(["Method2"]))
+    flat = atest_utils.flatten_test_filters(frozenset([f1, f2]))
+    self.assertEqual(len(flat), 1)
+    f = list(flat)[0]
+    self.assertEqual(f.class_name, "ClassA")
+    self.assertEqual(f.methods, frozenset(["Method1", "Method2"]))
+
+  def test_flatten_test_infos_simple(self):
+    from atest.test_finders import test_info
+    ti1 = test_info.TestInfo("Module1", "Runner", set(), data={})
+    ti2 = test_info.TestInfo("Module1", "Runner", set(), data={})
+    flat = atest_utils.flatten_test_infos([ti1, ti2])
+    self.assertEqual(len(flat), 1)
+    self.assertEqual(flat[0].test_name, "Module1")
+
+
 if __name__ == '__main__':
   unittest.main()

@@ -778,30 +778,30 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
   def test_flatten_test_filters(self):
     """Test flatten_test_filters method."""
     # No Flattening
-    filters = self.tr.flatten_test_filters({uc.CLASS_FILTER})
+    filters = atest_utils.flatten_test_filters({uc.CLASS_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.CLASS_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters({CLASS2_FILTER})
+    filters = atest_utils.flatten_test_filters({CLASS2_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([CLASS2_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters({uc.METHOD_FILTER})
+    filters = atest_utils.flatten_test_filters({uc.METHOD_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.METHOD_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters(
+    filters = atest_utils.flatten_test_filters(
         {uc.METHOD_FILTER, CLASS2_METHOD_FILTER}
     )
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.METHOD_FILTER, CLASS2_METHOD_FILTER]), filters
     )
     # Flattening
-    filters = self.tr.flatten_test_filters({uc.METHOD_FILTER, METHOD2_FILTER})
+    filters = atest_utils.flatten_test_filters({uc.METHOD_FILTER, METHOD2_FILTER})
     unittest_utils.assert_strict_equal(
         self, filters, frozenset([uc.FLAT_METHOD_FILTER])
     )
-    filters = self.tr.flatten_test_filters({
+    filters = atest_utils.flatten_test_filters({
         uc.METHOD_FILTER,
         METHOD2_FILTER,
         CLASS2_METHOD_FILTER,
@@ -813,48 +813,48 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
   def test_flatten_test_infos(self):
     """Test _flatten_test_infos method."""
     # No Flattening
-    test_infos = self.tr._flatten_test_infos({uc.MODULE_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.MODULE_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.MODULE_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos([uc.MODULE_INFO, MODULE2_INFO])
+    test_infos = atest_utils.flatten_test_infos([uc.MODULE_INFO, MODULE2_INFO])
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.MODULE_INFO, MODULE2_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos({CLASS1_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS1_INFO})
     unittest_utils.assert_equal_testinfo_sets(self, test_infos, {CLASS1_INFO})
 
-    test_infos = self.tr._flatten_test_infos({uc.INT_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.INT_INFO})
     unittest_utils.assert_equal_testinfo_sets(self, test_infos, {uc.INT_INFO})
 
-    test_infos = self.tr._flatten_test_infos({uc.METHOD_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.METHOD_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.METHOD_INFO}
     )
 
     # Flattening
-    test_infos = self.tr._flatten_test_infos({CLASS1_INFO, CLASS2_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS1_INFO, CLASS2_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {FLAT_CLASS_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {CLASS1_INFO, uc.INT_INFO, CLASS2_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.INT_INFO, FLAT_CLASS_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {CLASS1_INFO, uc.MODULE_INFO, CLASS2_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {CLASS1_CLASS2_MODULE_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {MODULE2_INFO, uc.INT_INFO, CLASS1_INFO, CLASS2_INFO, uc.GTF_INT_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
@@ -863,20 +863,20 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         {uc.INT_INFO, uc.GTF_INT_INFO, FLAT_CLASS_INFO, MODULE2_INFO},
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {uc.METHOD_INFO, CLASS2_METHOD_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {METHOD_AND_CLASS2_METHOD}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {uc.METHOD_INFO, METHOD2_INFO, CLASS2_METHOD_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {METHOD_METHOD2_AND_CLASS2_METHOD}
     )
-    test_infos = self.tr._flatten_test_infos({
+    test_infos = atest_utils.flatten_test_infos({
         uc.METHOD_INFO,
         METHOD2_INFO,
         CLASS2_METHOD_INFO,
@@ -889,7 +889,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         {uc.INT_INFO, MODULE2_INFO, METHOD_METHOD2_AND_CLASS2_METHOD},
     )
 
-    test_infos = self.tr._flatten_test_infos({CLASS3_INFO, CLASS4_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS3_INFO, CLASS4_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {FLAT2_CLASS_INFO}
     )
