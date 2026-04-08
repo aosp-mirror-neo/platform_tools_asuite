@@ -1,0 +1,257 @@
+# Copyright 2026, The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Fast-run mode implementation for instrumentation tests.
+
+This module provides support for running instrumentation tests without the
+overhead of TradeFed. It parses APK manifests to discover package and runner
+names, and manages device interactions like APK installation and test execution.
+"""
+
+
+import logging
+import os
+import re
+import subprocess
+from typing import List, Tuple
+import xml.etree.ElementTree as ET
+
+
+# Example of elements and attributes in aapt dump xmltree` output:
+# E: manifest (line=17)
+#   A: android:versionCode(0x0101021b)=(type 0x10)0x25
+#   A: android:versionName(0x0101021c)="CinnamonBun" (Raw: "CinnamonBun")
+#   A: android:compileSdkVersion(0x01010572)=(type 0x10)0x25
+#   A: android:compileSdkVersionCodename(0x01010573)="CinnamonBun" (Raw: "CinnamonBun")
+#   A: package="com.android.wm.shell.tests" (Raw: "com.android.wm.shell.tests")
+#   A: platformBuildVersionCode=(type 0x10)0x25
+#   A: platformBuildVersionName="CinnamonBun" (Raw: "CinnamonBun")
+#   E: uses-sdk (line=21)
+#     A: android:minSdkVersion(0x0101020c)="CinnamonBun" (Raw: "CinnamonBun")
+#     A: android:targetSdkVersion(0x01010270)="CinnamonBun" (Raw: "CinnamonBun")
+#   E: uses-permission (line=25)
+#     A: android:name(0x01010003)="android.permission.READ_DEVICE_CONFIG" (Raw: "android.permission.READ_DEVICE_CONFIG")
+#   E: uses-permission (line=26)
+#     A: android:name(0x01010003)="android.permission.VIBRATE" (Raw: "android.permission.VIBRATE")
+#   E: uses-permission (line=27)
+#     A: android:name(0x01010003)="android.permission.MANAGE_ACTIVITY_TASKS" (Raw: "android.permission.MANAGE_ACTIVITY_TASKS")
+#   E: instrumentation (line=29)
+#     A: android:label(0x01010001)="Tests for WindowManager-Shell" (Raw: "Tests for WindowManager-Shell")
+#     A: android:name(0x01010003)="androidx.test.runner.AndroidJUnitRunner" (Raw: "androidx.test.runner.AndroidJUnitRunner")
+#     A: android:targetPackage(0x01010021)="com.android.wm.shell.tests" (Raw: "com.android.wm.shell.tests")
+_XMLTREE_ELEMENT = re.compile(r'^(\s*)E: ([\w:-]+) \(line=-?\d*\)$')
+_XMLTREE_ATTR = re.compile(r'^\s*A: ([\w:.-]+)(?:\(0x[0-9a-f]+\))?=(?:\(type 0x[0-9a-f]+\))?(.*?)(?: \(Raw: .*\))?$')
+
+
+class InstrumentationTestFastRunner:
+  """Builder for am instrument command."""
+
+  def __init__(self, target_package: str, test_runner: str):
+    self.target_package = target_package
+    self.test_runner = test_runner
+    self.args = {}
+    self.options = []
+
+
+  def run(
+      self,
+      test_class: str,
+      abi: str | None = None,
+      disable_hidden_api_checks: bool = False,
+      config_path: str = None,
+      timeout_msec: int = 300000,
+  ) -> None:
+    """Runs the instrumentation test using am instrument."""
+
+    local_options = list(self.options)
+    if '-r' not in local_options:
+      local_options.append('-r')
+    if disable_hidden_api_checks and '--no-hidden-api-checks' not in local_options:
+      local_options.append('--no-hidden-api-checks')
+
+    if abi and '--abi' not in local_options:
+      local_options.extend(['--abi', abi])
+
+    local_args = dict(self.args)
+    local_args['newRunListenerMode'] = 'true'
+
+    not_annotations = ['com.android.compatibility.common.util.PreviewOnly', 'org.junit.Ignore']
+    if config_path:
+      not_annotations.extend(_get_not_annotations_from_config(config_path))
+    not_annotations = list(dict.fromkeys(not_annotations))
+    local_args['notAnnotation'] = ','.join(not_annotations)
+
+    local_args['timeout_msec'] = str(timeout_msec)
+    if test_class:
+      if '*' in test_class:
+        local_args['tests_regex'] = test_class
+      else:
+        local_args['class'] = test_class
+
+    cmd = ['adb', 'shell', 'am', 'instrument', '-w']
+    cmd.extend(local_options)
+    for k, v in local_args.items():
+      cmd.extend(['-e', k, v])
+    cmd.append(f'{self.target_package}/{self.test_runner}')
+
+    logging.debug('fast run cmd: %s', cmd)
+    print(f'fast run cmd: {" ".join(cmd)}')
+    subprocess.run(cmd, check=True)
+
+
+# TODO: b/500561653 - Currently this function only returns the primary ABI.
+# Should add support for the secondary ABI as well.
+def _get_primary_abi() -> str | None:
+  """Gets the primary ABI with the current lunch target.
+
+  This function assumes that a device or emulator is connected and
+  accessible via adb.
+
+  Returns:
+      The primary ABI as a string.
+  """
+  try:
+    output = subprocess.check_output(
+        ['adb', 'shell', 'getprop', 'ro.product.cpu.abi'],
+        text=True,
+        stderr=subprocess.PIPE
+    )
+    abi = output.strip()
+    return abi
+  except (subprocess.CalledProcessError, FileNotFoundError) as e:
+    logging.warning('Failed to get primary ABI: %s', e)
+    return None
+
+
+def _get_current_android_user() -> str:
+  """Gets the current Android user ID.
+
+  Returns:
+      The current user ID as a string, or '0' if not found.
+  """
+  try:
+    output = subprocess.check_output(
+        ['adb', 'shell', 'am', 'get-current-user'],
+        text=True,
+        stderr=subprocess.PIPE
+    )
+    return output.strip()
+  except subprocess.CalledProcessError as e:
+    logging.warning('Failed to get current user: %s', e.stderr.strip())
+    return '0'
+  except FileNotFoundError:
+    logging.warning('adb command not found when getting current user.')
+    return '0'
+
+
+def _fast_install_apk(apk_path: str) -> None:
+  """Installs the APK on the device for fast run mode."""
+  abi = _get_primary_abi()
+  current_user = _get_current_android_user()
+  cmd = [
+      'adb', 'install', '--user', current_user, '-t', '-g',
+  ]
+  if abi:
+    cmd.extend(['--abi', abi])
+  cmd.extend(['--bypass-low-target-sdk-block', apk_path])
+  logging.debug('_fast_install_apk cmd: %s', ' '.join(cmd))
+  subprocess.run(cmd, check=True)
+
+
+def _is_hidden_api_checks_disabled(config_path: str) -> bool:
+  """Checks if hidden API checks are disabled in the test config."""
+  if not os.path.exists(config_path):
+    return False
+  try:
+    tree = ET.parse(config_path)
+    root = tree.getroot()
+    for option in root.findall('.//option'):
+      if option.get('name') == 'hidden-api-checks' and option.get('value') == 'false':
+        return True
+  except ET.ParseError:
+    logging.warning('Failed to parse XML: %s', config_path)
+  return False
+
+
+def _get_not_annotations_from_config(config_path: str) -> List[str]:
+  """Parses not-annotation options from the test config."""
+  annotations = []
+  if not os.path.exists(config_path):
+    return annotations
+  try:
+    tree = ET.parse(config_path)
+    root = tree.getroot()
+    for option in root.findall('.//option'):
+      if option.get('name') == 'not-annotation':
+        val = option.get('value')
+        if val:
+          annotations.append(val)
+  except ET.ParseError:
+    logging.warning('Failed to parse XML: %s', config_path)
+  return annotations
+
+
+def _extract_package_and_runner(apk_path: str) -> Tuple[str, str]:
+  """Extracts the package name and runner name from the APK."""
+  if not os.path.exists(apk_path):
+    return '', ''
+
+  try:
+    cmd = ['aapt', 'dump', 'xmltree', apk_path, 'AndroidManifest.xml']
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+  except FileNotFoundError:
+    logging.debug('aapt command not found when identifying APK.')
+    return '', ''
+  except subprocess.CalledProcessError as e:
+    logging.debug('Failed to dump xmltree for %s: %s', apk_path, e)
+    return '', ''
+
+  package_name = ''
+  runner_name = ''
+  current_tag = ''
+
+  for line in result.stdout.splitlines():
+    element_match = _XMLTREE_ELEMENT.match(line)
+    if element_match:
+      current_tag = element_match.group(2)
+      continue
+
+    attr_match = _XMLTREE_ATTR.match(line)
+    if attr_match:
+      name, value = attr_match.group(1), attr_match.group(2)
+      value = value.strip('"\'')
+      # After finding a line like 'E: manifest', we are targeting finding the package name.
+      if current_tag == 'manifest' and name == 'package':
+        package_name = value
+      # After finding a line like 'E: instrumentation', we are targeting finding the runner name.
+      elif current_tag == 'instrumentation' and 'android:name' in name and not runner_name:
+        runner_name = value
+
+      if package_name and runner_name:
+        break
+
+  return package_name, runner_name
+
+
+def get_instrumentation_runner_from_apk(apk_path: str) -> 'InstrumentationTestFastRunner | None':
+  """Gets an InstrumentationTestFastRunner from an APK.
+
+  Returns:
+    An InstrumentationTestFastRunner instance if successful and valid, None otherwise.
+  """
+  package, runner = _extract_package_and_runner(apk_path)
+  if not package or not runner or 'Runner' not in runner:
+    return None
+  return InstrumentationTestFastRunner(package, runner)
+

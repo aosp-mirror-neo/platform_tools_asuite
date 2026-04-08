@@ -1,0 +1,238 @@
+# Copyright 2026, The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit tests for instrumentation_test_fast_run.py."""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from atest import instrumentation_test_fast_run
+
+
+class InstrumentationTestFastRunTests(unittest.TestCase):
+  """Tests for utils of fast run mode."""
+
+  @mock.patch('os.path.exists')
+  @mock.patch('subprocess.run')
+  def test_from_apk(self, mock_run, mock_exists):
+    """Test from_apk class method."""
+    mock_exists.return_value = True
+
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+
+    self.assertIsNotNone(runner)
+    self.assertEqual(runner.target_package, 'com.example.android.test')
+    self.assertEqual(runner.test_runner, 'androidx.test.runner.AndroidJUnitRunner')
+
+  def test_from_apk_file_not_exist(self):
+    """Test from_apk when file does not exist."""
+    with mock.patch('os.path.exists', return_value=False):
+      runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/non/existent/apk')
+      self.assertIsNone(runner)
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_from_apk_aapt_fail(self, mock_run, _):
+    """Test from_apk when aapt fails."""
+    mock_run.side_effect = subprocess.CalledProcessError(1, 'aapt')
+    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+    self.assertIsNone(runner)
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_from_apk_not_runner(self, mock_run, mock_exists):
+    """Test from_apk when runner name does not contain 'Runner'."""
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="com.example.MyTest"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+
+    self.assertIsNone(runner)
+
+  @mock.patch('subprocess.check_output')
+  def test__get_primary_abi(self, mock_check_output):
+    """Test _get_primary_abi function."""
+    mock_check_output.return_value = 'arm64-v8a\n'
+
+    abi = instrumentation_test_fast_run._get_primary_abi()
+
+    self.assertEqual(abi, 'arm64-v8a')
+    mock_check_output.assert_called_once_with(
+        ['adb', 'shell', 'getprop', 'ro.product.cpu.abi'],
+        text=True,
+        stderr=subprocess.PIPE,
+    )
+
+  @mock.patch('subprocess.check_output')
+  def test__get_current_android_user(self, mock_check_output):
+    """Test _get_current_android_user."""
+    mock_check_output.return_value = '10\n'
+    user = instrumentation_test_fast_run._get_current_android_user()
+    self.assertEqual(user, '10')
+
+  @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
+  @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
+  @mock.patch('subprocess.run')
+  def test__fast_install_apk(self, mock_run, mock_get_abi, mock_get_user):
+    """Test _fast_install_apk."""
+    mock_get_abi.return_value = 'arm64-v8a'
+    instrumentation_test_fast_run._fast_install_apk('/path/to/apk')
+
+    expected_cmd = [
+        'adb', 'install', '--user', '10', '-t', '-g',
+        '--abi', 'arm64-v8a',
+        '--bypass-low-target-sdk-block', '/path/to/apk'
+    ]
+    mock_run.assert_called_once_with(expected_cmd, check=True)
+
+  @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
+  @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
+  @mock.patch('subprocess.run')
+  def test__fast_install_apk_no_abis(self, mock_run, mock_get_abi, mock_get_user):
+    """Test _fast_install_apk when no ABIs are returned."""
+    mock_get_abi.return_value = None
+    instrumentation_test_fast_run._fast_install_apk('/path/to/apk')
+
+    expected_cmd = [
+        'adb', 'install', '--user', '10', '-t', '-g',
+        '--bypass-low-target-sdk-block', '/path/to/apk'
+    ]
+    mock_run.assert_called_once_with(expected_cmd, check=True)
+
+  def test__is_hidden_api_checks_disabled(self):
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<configuration><option name="hidden-api-checks" value="false"/></configuration>')
+      f_path = f.name
+    try:
+      self.assertTrue(instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path))
+    finally:
+      os.unlink(f_path)
+
+  def test__is_hidden_api_checks_disabled_false(self):
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<configuration><option name="hidden-api-checks" value="true"/></configuration>')
+      f_path = f.name
+    try:
+      self.assertFalse(instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path))
+    finally:
+      os.unlink(f_path)
+
+  def test__get_not_annotations_from_config(self):
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<configuration><option name="not-annotation" value="org.junit.Ignore"/></configuration>')
+      f_path = f.name
+    try:
+      self.assertEqual(['org.junit.Ignore'], instrumentation_test_fast_run._get_not_annotations_from_config(f_path))
+    finally:
+      os.unlink(f_path)
+
+  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
+  def test_run(self, mock_run, mock_get_annotations):
+    mock_get_annotations.return_value = ['com.example.Annotation3']
+
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+
+    runner.run(
+        test_class='com.android.test.MyClass',
+        abi='arm64-v8a',
+        disable_hidden_api_checks=True,
+        config_path='/path/to/config.xml'
+    )
+
+    expected_cmd = [
+        'adb', 'shell', 'am', 'instrument', '-w',
+        '-r',
+        '--no-hidden-api-checks',
+        '--abi', 'arm64-v8a',
+        '-e', 'newRunListenerMode', 'true',
+        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore,com.example.Annotation3',
+        '-e', 'timeout_msec', '300000',
+        '-e', 'class', 'com.android.test.MyClass',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+    ]
+    mock_run.assert_called_once_with(expected_cmd, check=True)
+
+  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
+  def test_run_empty_test_class(self, mock_run, mock_get_annotations):
+    mock_get_annotations.return_value = []
+
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+
+    runner.run(
+        test_class='',
+        abi='arm64-v8a',
+        disable_hidden_api_checks=True,
+    )
+
+    expected_cmd = [
+        'adb', 'shell', 'am', 'instrument', '-w',
+        '-r',
+        '--no-hidden-api-checks',
+        '--abi', 'arm64-v8a',
+        '-e', 'newRunListenerMode', 'true',
+        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
+        '-e', 'timeout_msec', '300000',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+    ]
+    mock_run.assert_called_once_with(expected_cmd, check=True)
+
+  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
+  def test_run_with_test_regex(self, mock_run, mock_get_annotations):
+    mock_get_annotations.return_value = []
+
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+
+    runner.run(
+        test_class='com.android.test.MyClass#myTestMethod*',
+        abi='arm64-v8a',
+        disable_hidden_api_checks=True,
+    )
+
+    expected_cmd = [
+        'adb', 'shell', 'am', 'instrument', '-w',
+        '-r',
+        '--no-hidden-api-checks',
+        '--abi', 'arm64-v8a',
+        '-e', 'newRunListenerMode', 'true',
+        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
+        '-e', 'timeout_msec', '300000',
+        '-e', 'tests_regex', 'com.android.test.MyClass#myTestMethod*',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+    ]
+    mock_run.assert_called_once_with(expected_cmd, check=True)
+
+
+if __name__ == '__main__':
+  unittest.main()
