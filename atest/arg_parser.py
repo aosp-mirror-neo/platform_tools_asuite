@@ -591,9 +591,12 @@ def create_atest_arg_parser():
   )
 
   parser.add_argument(
-      '--fast-run',
+      '--experimental-fast-run',
       action='store_true',
-      help='Run tests (currently instrumentation tests only) in fast run mode by bypassing TradeFed.',
+      help=(
+          'Run tests (currently instrumentation tests only) in fast run mode'
+          ' by bypassing TradeFed.'
+      ),
   )
 
   # This arg actually doesn't consume anything, it's primarily used for
