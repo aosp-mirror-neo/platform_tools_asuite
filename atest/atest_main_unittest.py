@@ -378,6 +378,18 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._run_build_step())
 
+  @mock.patch('atest.instrumentation_test_fast_run.execute')
+  def test__run_fast_instrumentation_tests(self, mock_execute):
+    """Test _run_fast_instrumentation_tests method."""
+    mock_execute.return_value = 0
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    pseudo_atest_main._test_infos = ['test_info1']
+
+    exit_code = pseudo_atest_main._run_fast_instrumentation_tests()
+
+    mock_execute.assert_called_once_with(['test_info1'])
+    self.assertEqual(exit_code, 0)
+
   @mock.patch.object(
       atest_main, '_missing_environment_variables', return_value=False
   )

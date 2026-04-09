@@ -26,6 +26,10 @@ import re
 import subprocess
 from typing import List, Tuple
 import xml.etree.ElementTree as ET
+import collections
+from atest import atest_utils
+from atest import constants
+from atest.atest_enum import ExitCode
 
 
 # Example of elements and attributes in aapt dump xmltree` output:
@@ -110,6 +114,80 @@ class InstrumentationTestFastRunner:
     subprocess.run(cmd, check=True)
 
 
+def is_instrumentation_fast_run_supported(apk_path: str) -> bool:
+  """Check if the given APK supports fast run mode.
+
+  Args:
+      apk_path: The path to the APK file.
+
+  Returns:
+      True if the package and runner names are successfully extracted
+      and the runner name contains 'Runner'.
+  """
+
+  package, runner = _extract_package_and_runner(apk_path)
+  return bool(package and runner and 'Runner' in runner)
+
+
+def install_apk(apk_path: str, module_name: str) -> bool:
+  """Installs the APK on the device.
+
+  Args:
+      apk_path: The path to the APK file.
+      module_name: The name of the module.
+
+  Returns:
+      True if the APK was installed successfully, False otherwise.
+  """
+  atest_utils.colorful_print(f'Installing {module_name}...', constants.MAGENTA)
+  abi = _get_primary_abi()
+  current_user = _get_current_android_user()
+  cmd = [
+      'adb', 'install', '--user', current_user, '-t', '-g',
+  ]
+  if abi:
+    cmd.extend(['--abi', abi])
+  cmd.extend(['--bypass-low-target-sdk-block', apk_path])
+  logging.debug('_install_apk cmd: %s', ' '.join(cmd))
+
+  try:
+    subprocess.run(cmd, check=True)
+    return True
+  except subprocess.CalledProcessError as e:
+    atest_utils.print_and_log_error(f'APK installation failed for {module_name}: {e}')
+    return False
+
+
+def execute(test_infos: List) -> int:
+  """Executes the Fast Run flow for instrumentation tests.
+
+  Args:
+      test_infos: A list of test information.
+
+  Returns:
+      ExitCode.SUCCESS if the fast run flow completes successfully,
+      ExitCode.ENV_NOT_SETUP if the ANDROID_PRODUCT_OUT environment variable
+      is not set,
+      ExitCode.TEST_FAILURE if the primary ABI cannot be determined or if any
+      module fails to run.
+  """
+  out_dir = os.environ.get('ANDROID_PRODUCT_OUT')
+  if not out_dir:
+    return ExitCode.ENV_NOT_SETUP
+
+  module_filters = _group_filters_by_module(test_infos)
+
+  primary_abi = _get_primary_abi()
+  if not primary_abi:
+    return ExitCode.TEST_FAILURE
+
+  overall_exit_code = ExitCode.SUCCESS
+  for module_name, tf_strings in module_filters.items():
+    overall_exit_code |= _run_single_module(module_name, tf_strings, primary_abi, out_dir)
+
+  return overall_exit_code
+
+
 # TODO: b/500561653 - Currently this function only returns the primary ABI.
 # Should add support for the secondary ABI as well.
 def _get_primary_abi() -> str | None:
@@ -155,22 +233,15 @@ def _get_current_android_user() -> str:
     return '0'
 
 
-def _fast_install_apk(apk_path: str) -> None:
-  """Installs the APK on the device for fast run mode."""
-  abi = _get_primary_abi()
-  current_user = _get_current_android_user()
-  cmd = [
-      'adb', 'install', '--user', current_user, '-t', '-g',
-  ]
-  if abi:
-    cmd.extend(['--abi', abi])
-  cmd.extend(['--bypass-low-target-sdk-block', apk_path])
-  logging.debug('_fast_install_apk cmd: %s', ' '.join(cmd))
-  subprocess.run(cmd, check=True)
-
-
 def _is_hidden_api_checks_disabled(config_path: str) -> bool:
-  """Checks if hidden API checks are disabled in the test config."""
+  """Checks if hidden API checks are disabled in the test config.
+
+  Args:
+      config_path: The path to the test config file.
+
+  Returns:
+      True if hidden API checks are disabled, False otherwise.
+  """
   if not os.path.exists(config_path):
     return False
   try:
@@ -185,7 +256,14 @@ def _is_hidden_api_checks_disabled(config_path: str) -> bool:
 
 
 def _get_not_annotations_from_config(config_path: str) -> List[str]:
-  """Parses not-annotation options from the test config."""
+  """Parses not-annotation options from the test config.
+
+  Args:
+      config_path: The path to the test config file.
+
+  Returns:
+      A list of not-annotation strings.
+  """
   annotations = []
   if not os.path.exists(config_path):
     return annotations
@@ -203,7 +281,14 @@ def _get_not_annotations_from_config(config_path: str) -> List[str]:
 
 
 def _extract_package_and_runner(apk_path: str) -> Tuple[str, str]:
-  """Extracts the package name and runner name from the APK."""
+  """Extracts the package name and runner name from the APK.
+
+  Args:
+      apk_path: The path to the APK file.
+
+  Returns:
+      A tuple containing the package name and runner name.
+  """
   if not os.path.exists(apk_path):
     return '', ''
 
@@ -244,14 +329,121 @@ def _extract_package_and_runner(apk_path: str) -> Tuple[str, str]:
   return package_name, runner_name
 
 
-def get_instrumentation_runner_from_apk(apk_path: str) -> 'InstrumentationTestFastRunner | None':
+def _get_instrumentation_runner_from_apk(apk_path: str) -> 'InstrumentationTestFastRunner | None':
   """Gets an InstrumentationTestFastRunner from an APK.
 
+  Args:
+      apk_path: The path to the APK file.
+
   Returns:
-    An InstrumentationTestFastRunner instance if successful and valid, None otherwise.
+      An InstrumentationTestFastRunner instance if successful and valid, None otherwise.
   """
   package, runner = _extract_package_and_runner(apk_path)
   if not package or not runner or 'Runner' not in runner:
     return None
   return InstrumentationTestFastRunner(package, runner)
+
+
+def _group_filters_by_module(test_infos: List) -> dict:
+  """Extract and parse filters.
+
+  Args:
+      test_infos: A list of test information.
+
+  Returns:
+      A dictionary mapping module names to lists of test filter strings.
+  """
+  module_filters = collections.defaultdict(list)
+  flat_test_infos = atest_utils.flatten_test_infos(test_infos)
+
+  for info in flat_test_infos:
+    filters = info.data.get(constants.TI_FILTER, frozenset())
+    for tf in filters:
+      module_filters[info.test_name].extend(tf.to_list_of_tf_strings())
+
+  return module_filters
+
+
+def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str, out_dir: str) -> int:
+  """Execute fast run for a single module.
+
+  Args:
+      module_name: The name of the module.
+      tf_strings: A list of test filter strings.
+      primary_abi: The primary ABI.
+      out_dir: The output directory.
+
+  Returns:
+      ExitCode.SUCCESS if the fast run completes successfully,
+      ExitCode.TEST_FAILURE if the fast run fails.
+  """
+  apk_path = _get_apk_path(module_name, out_dir, primary_abi)
+  if not apk_path:
+    return ExitCode.TEST_FAILURE
+
+  runner = _get_instrumentation_runner_from_apk(apk_path)
+  if not runner:
+    atest_utils.print_and_log_error(
+        f'Aborted: {module_name} is not an instrumentation test (no runner found).'
+    )
+    return ExitCode.TEST_FAILURE
+
+  if not install_apk(apk_path, module_name):
+    return ExitCode.TEST_FAILURE
+
+  config_path = _get_config_path(module_name, out_dir, apk_path)
+  disable_hidden_api_checks = _is_hidden_api_checks_disabled(config_path)
+  logging.debug('disable_hidden_api_checks for %s: %s', module_name, disable_hidden_api_checks)
+
+  test_class = ','.join(dict.fromkeys(tf_strings))
+
+  try:
+    runner.run(
+        test_class=test_class,
+        abi=primary_abi,
+        disable_hidden_api_checks=disable_hidden_api_checks,
+        config_path=config_path)
+  except subprocess.CalledProcessError as e:
+    atest_utils.print_and_log_error(f'Fast run failed for {module_name}: {e}')
+    return ExitCode.TEST_FAILURE
+
+  return ExitCode.SUCCESS
+
+
+def _get_apk_path(module_name: str, out_dir: str, primary_abi: str) -> str | None:
+  """Get the APK path and verify it exists.
+
+  Args:
+      module_name: The name of the module.
+      out_dir: The output directory.
+      primary_abi: The primary ABI.
+
+  Returns:
+      The path to the APK file if it exists, None otherwise.
+  """
+  apk_filename = f'{module_name}.apk'
+  apk_path = os.path.join(out_dir, 'testcases', module_name, primary_abi, apk_filename)
+  logging.debug('apk_path: %s', apk_path)
+
+  if not os.path.exists(apk_path):
+    atest_utils.print_and_log_error(f'APK not found for {module_name} at {apk_path}')
+    return None
+  return apk_path
+
+
+def _get_config_path(module_name: str, out_dir: str, apk_path: str) -> str:
+  """Get the test config file path.
+
+  Args:
+      module_name: The name of the module.
+      out_dir: The output directory.
+      apk_path: The path to the APK file.
+
+  Returns:
+      The path to the test config file if it exists, None otherwise.
+  """
+  config_path = os.path.join(out_dir, 'testcases', module_name, f'{module_name}.config')
+  if not os.path.exists(config_path):
+    config_path = os.path.join(os.path.dirname(apk_path), f'{module_name}.config')
+  return config_path
 

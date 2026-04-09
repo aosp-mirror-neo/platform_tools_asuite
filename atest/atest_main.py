@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import abc
 import argparse
+import collections
 import dataclasses
 import functools
 import itertools
@@ -48,6 +49,7 @@ from typing import Any
 from atest import arg_parser
 from atest import atest_configs
 from atest import atest_execution_info
+from atest import instrumentation_test_fast_run
 from atest import atest_utils
 from atest import banner
 from atest import bug_detector
@@ -1245,6 +1247,10 @@ class _AtestMain:
     )
     if not success:
       return ExitCode.BUILD_FAILURE
+
+  def _run_fast_instrumentation_tests(self) -> int:
+    """Executes the fast run flow for instrumentation tests."""
+    return instrumentation_test_fast_run.execute(self._test_infos)
 
   def _run_test_step(self) -> int:
     """Runs the test step.

@@ -24,7 +24,7 @@ from atest import instrumentation_test_fast_run
 
 
 class InstrumentationTestFastRunTests(unittest.TestCase):
-  """Tests for utils of fast run mode."""
+  """Tests for instrumentation_test_fast_run.py."""
 
   @mock.patch('os.path.exists')
   @mock.patch('subprocess.run')
@@ -41,7 +41,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
 
     self.assertIsNotNone(runner)
     self.assertEqual(runner.target_package, 'com.example.android.test')
@@ -50,7 +50,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   def test_from_apk_file_not_exist(self):
     """Test from_apk when file does not exist."""
     with mock.patch('os.path.exists', return_value=False):
-      runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/non/existent/apk')
+      runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/non/existent/apk')
       self.assertIsNone(runner)
 
   @mock.patch('os.path.exists', return_value=True)
@@ -58,7 +58,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   def test_from_apk_aapt_fail(self, mock_run, _):
     """Test from_apk when aapt fails."""
     mock_run.side_effect = subprocess.CalledProcessError(1, 'aapt')
-    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
     self.assertIsNone(runner)
 
   @mock.patch('os.path.exists', return_value=True)
@@ -74,9 +74,37 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    runner = instrumentation_test_fast_run.get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
 
     self.assertIsNone(runner)
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_is_instrumentation_fast_run_supported(self, mock_run, _):
+    """Test is_instrumentation_fast_run_supported function."""
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_is_instrumentation_fast_run_supported_false(self, mock_run, _):
+    """Test is_instrumentation_fast_run_supported function when not supported."""
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
 
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):
@@ -99,13 +127,15 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     user = instrumentation_test_fast_run._get_current_android_user()
     self.assertEqual(user, '10')
 
+  @mock.patch('atest.atest_utils.colorful_print')
   @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
   @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
   @mock.patch('subprocess.run')
-  def test__fast_install_apk(self, mock_run, mock_get_abi, mock_get_user):
-    """Test _fast_install_apk."""
+  def test_install_apk(self, mock_run, mock_get_abi, mock_get_user, mock_print):
+    """Test install_apk."""
     mock_get_abi.return_value = 'arm64-v8a'
-    instrumentation_test_fast_run._fast_install_apk('/path/to/apk')
+
+    success = instrumentation_test_fast_run.install_apk('/path/to/apk', 'module1')
 
     expected_cmd = [
         'adb', 'install', '--user', '10', '-t', '-g',
@@ -113,20 +143,24 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         '--bypass-low-target-sdk-block', '/path/to/apk'
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
+    self.assertTrue(success)
 
+  @mock.patch('atest.atest_utils.colorful_print')
   @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
   @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
   @mock.patch('subprocess.run')
-  def test__fast_install_apk_no_abis(self, mock_run, mock_get_abi, mock_get_user):
-    """Test _fast_install_apk when no ABIs are returned."""
+  def test_install_apk_no_abis(self, mock_run, mock_get_abi, mock_get_user, mock_print):
+    """Test install_apk when no ABIs are returned."""
     mock_get_abi.return_value = None
-    instrumentation_test_fast_run._fast_install_apk('/path/to/apk')
+
+    success = instrumentation_test_fast_run.install_apk('/path/to/apk', 'module1')
 
     expected_cmd = [
         'adb', 'install', '--user', '10', '-t', '-g',
         '--bypass-low-target-sdk-block', '/path/to/apk'
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
+    self.assertTrue(success)
 
   def test__is_hidden_api_checks_disabled(self):
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
