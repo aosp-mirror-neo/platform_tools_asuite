@@ -692,11 +692,19 @@ class AtestMainUnitTests(unittest.TestCase):
         any_order=False,
     )
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch.object(atest_utils, 'load_test_info_cache')
   @mock.patch.object(atest_main, '_validate_adb_devices')
   @mock.patch.object(atest_utils, 'get_product_out')
-  def test_perform_early_device_check_with_cache_hit(self, mock_get_product_out, mock_validate, mock_load_cache, _mock_is_enabled):
+  def test_perform_early_device_check_with_cache_hit(
+      self,
+      mock_get_product_out,
+      mock_validate,
+      mock_load_cache,
+      _mock_is_enabled,
+  ):
     """Tests that early device check succeeds and short-circuits using cached test infos."""
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     pseudo_atest_main._args = atest_main._parse_args(argv=['test_a', 'test_b'])
@@ -706,15 +714,28 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
 
-    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a', 'test_info_b'], is_early_check=True)
+    mock_validate.assert_called_once_with(
+        pseudo_atest_main._args,
+        ['test_info_a', 'test_info_b'],
+        is_early_check=True,
+    )
     mock_get_product_out.assert_not_called()
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch.object(atest_utils, 'load_test_info_cache')
   @mock.patch.object(atest_main, '_validate_adb_devices')
   @mock.patch.object(atest_utils, 'get_product_out')
   @mock.patch.object(module_info, 'load', return_value=None)
-  def test_perform_early_device_check_with_cache_miss(self, mock_load_module_info, mock_get_product_out, mock_validate, mock_load_cache, _mock_is_enabled):
+  def test_perform_early_device_check_with_cache_miss(
+      self,
+      mock_load_module_info,
+      mock_get_product_out,
+      mock_validate,
+      mock_load_cache,
+      _mock_is_enabled,
+  ):
     """Tests that early device check falls back when cache misses, but still checks partial cache."""
     mock_get_product_out.return_value.is_file.return_value = True
     pseudo_atest_main = atest_main._AtestMain(argv=[])
@@ -725,16 +746,27 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
 
-    mock_validate.assert_called_once_with(pseudo_atest_main._args, ['test_info_a'], is_early_check=True)
+    mock_validate.assert_called_once_with(
+        pseudo_atest_main._args, ['test_info_a'], is_early_check=True
+    )
 
     mock_load_module_info.assert_called_once()
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch.object(atest_utils, 'load_test_info_cache')
   @mock.patch.object(atest_main, '_validate_adb_devices')
   @mock.patch.object(atest_utils, 'get_product_out')
   @mock.patch.object(module_info, 'load', return_value=None)
-  def test_perform_early_device_check_with_clear_cache(self, mock_load_module_info, mock_get_product_out, mock_validate, mock_load_cache, _mock_is_enabled):
+  def test_perform_early_device_check_with_clear_cache(
+      self,
+      mock_load_module_info,
+      mock_get_product_out,
+      mock_validate,
+      mock_load_cache,
+      _mock_is_enabled,
+  ):
     """Tests that early device check ignores cache if --clear-cache is set."""
     mock_get_product_out.return_value.is_file.return_value = True
     pseudo_atest_main = atest_main._AtestMain(argv=[])
@@ -772,7 +804,9 @@ class AtestMainUnitTests(unittest.TestCase):
   )
   @mock.patch.object(atest_utils, 'get_product_out')
   @mock.patch.object(module_info, 'load', return_value=None)
-  def test_perform_early_device_check_no_mod_info(self, _mock_load, mock_get_product_out, _mock_is_enabled):
+  def test_perform_early_device_check_no_mod_info(
+      self, _mock_load, mock_get_product_out, _mock_is_enabled
+  ):
     """Tests that early device check defers when module info fails to load."""
     mock_get_product_out.return_value.is_file.return_value = True
     pseudo_atest_main = atest_main._AtestMain(argv=[])
@@ -787,7 +821,9 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(atest_utils, 'get_product_out')
   @mock.patch.object(module_info, 'load', return_value=mock.MagicMock())
   @mock.patch('atest.cli_translator.CLITranslator.translate', return_value=[])
-  def test_perform_early_device_check_no_test_infos(self, _mock_translate, _mock_load, mock_get_product_out, _mock_is_enabled):
+  def test_perform_early_device_check_no_test_infos(
+      self, _mock_translate, _mock_load, mock_get_product_out, _mock_is_enabled
+  ):
     """Tests that early device check defers when no test infos are found."""
     mock_get_product_out.return_value.is_file.return_value = True
     pseudo_atest_main = atest_main._AtestMain(argv=[])
@@ -801,22 +837,36 @@ class AtestMainUnitTests(unittest.TestCase):
   )
   @mock.patch.object(atest_utils, 'get_product_out')
   @mock.patch.object(module_info, 'load', return_value=mock.MagicMock())
-  @mock.patch('atest.cli_translator.CLITranslator.translate', return_value=['fake_test_info'])
+  @mock.patch(
+      'atest.cli_translator.CLITranslator.translate',
+      return_value=['fake_test_info'],
+  )
   @mock.patch.object(atest_main, '_validate_adb_devices')
-  def test_perform_early_device_check_success(self, _mock_validate, _mock_translate, _mock_load, mock_get_product_out, _mock_is_enabled):
+  def test_perform_early_device_check_success(
+      self,
+      _mock_validate,
+      _mock_translate,
+      _mock_load,
+      mock_get_product_out,
+      _mock_is_enabled,
+  ):
     """Tests that early device check calls validation successfully."""
     mock_get_product_out.return_value.is_file.return_value = True
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     pseudo_atest_main._args = atest_main._parse_args(argv=[])
     pseudo_atest_main._steps = atest_main.parse_steps(pseudo_atest_main._args)
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
-    _mock_validate.assert_called_once_with(pseudo_atest_main._args, ['fake_test_info'], is_early_check=True)
+    _mock_validate.assert_called_once_with(
+        pseudo_atest_main._args, ['fake_test_info'], is_early_check=True
+    )
 
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=True
   )
   @mock.patch.object(atest_utils, 'get_product_out')
-  def test_perform_early_device_check_no_module_info_file(self, mock_get_product_out, _mock_is_enabled):
+  def test_perform_early_device_check_no_module_info_file(
+      self, mock_get_product_out, _mock_is_enabled
+  ):
     """Tests that early device check defers when module-info.json is missing."""
     mock_get_product_out.return_value.is_file.return_value = False
     pseudo_atest_main = atest_main._AtestMain(argv=[])
@@ -828,7 +878,9 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch('os.kill')
   @mock.patch('os.getppid', return_value=1234)
   @mock.patch.object(atest_main._AtestMain, '_perform_early_device_check')
-  def test_async_early_device_check_success(self, mock_perform, _mock_getppid, mock_kill):
+  def test_async_early_device_check_success(
+      self, mock_perform, _mock_getppid, mock_kill
+  ):
     """Tests that async check does not signal when successful."""
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_queue = mock.MagicMock()
@@ -842,7 +894,9 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch('os.kill')
   @mock.patch('os.getppid', return_value=1234)
   @mock.patch.object(atest_main._AtestMain, '_perform_early_device_check')
-  def test_async_early_device_check_failure(self, mock_perform, _mock_getppid, mock_kill):
+  def test_async_early_device_check_failure(
+      self, mock_perform, _mock_getppid, mock_kill
+  ):
     """Tests that async check signals main process when failing."""
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_queue = mock.MagicMock()
@@ -856,7 +910,9 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch('os.kill')
   @mock.patch('os.getppid', return_value=1234)
   @mock.patch.object(atest_main._AtestMain, '_perform_early_device_check')
-  def test_async_early_device_check_system_exit(self, mock_perform, _mock_getppid, mock_kill):
+  def test_async_early_device_check_system_exit(
+      self, mock_perform, _mock_getppid, mock_kill
+  ):
     """Tests that async check signals main process when raising SystemExit."""
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_queue = mock.MagicMock()
@@ -867,14 +923,22 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_queue.put.assert_called_once_with(ExitCode.DEVICE_NOT_FOUND)
     mock_kill.assert_called_once_with(1234, signal.SIGINT)
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch('atest.atest_utils.run_multi_proc')
   @mock.patch('multiprocessing.Queue')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan')
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_load_test_info_and_execution_plan'
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
   def test_run_all_steps_async_device_check_interrupts(
       self,
@@ -903,14 +967,24 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertEqual(exit_code, ExitCode.DEVICE_NOT_FOUND)
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch('atest.atest_utils.run_multi_proc')
   @mock.patch('multiprocessing.Queue')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
   def test_run_all_steps_async_device_check_fast_failure(
       self,
@@ -943,14 +1017,22 @@ class AtestMainUnitTests(unittest.TestCase):
     self.assertEqual(exit_code, ExitCode.DEVICE_NOT_FOUND)
     mock_proc.terminate.assert_not_called()
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch('atest.atest_utils.run_multi_proc')
   @mock.patch('multiprocessing.Queue')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan')
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_load_test_info_and_execution_plan'
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
   def test_run_all_steps_user_keyboard_interrupt(
       self,
@@ -978,19 +1060,35 @@ class AtestMainUnitTests(unittest.TestCase):
     with self.assertRaises(KeyboardInterrupt):
       atest._run_all_steps()
 
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=True)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=True
+  )
   @mock.patch('atest.atest_utils.run_multi_proc')
   @mock.patch('multiprocessing.Queue')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
-  @mock.patch.object(atest_main._AtestMain, '_run_build_step', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_acloud_status', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_run_build_step', return_value=None
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_acloud_status', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_device_if_requested')
-  @mock.patch.object(atest_main._AtestMain, '_run_test_step', return_value=ExitCode.SUCCESS)
+  @mock.patch.object(
+      atest_main._AtestMain, '_run_test_step', return_value=ExitCode.SUCCESS
+  )
   def test_run_all_steps_async_device_check_success_terminates_proc(
       self,
       _mock_run_test,
@@ -1024,6 +1122,97 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertEqual(exit_code, ExitCode.SUCCESS)
     mock_proc.terminate.assert_called_once()
+
+  @mock.patch('atest.atest_utils.get_cache_root')
+  @mock.patch('os.getenv')
+  def test_is_target_changed_no_cache_root(
+      self, _mock_getenv, mock_get_cache_root
+  ):
+    """Test _is_target_changed when cache root is missing."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = ''
+
+    self.assertFalse(pseudo_atest_main._is_target_changed())
+
+  @mock.patch('os.path.exists')
+  @mock.patch('atest.atest_utils.get_cache_root')
+  @mock.patch('os.getenv')
+  def test_is_target_changed_file_not_exists(
+      self, mock_getenv, mock_get_cache_root, mock_exists
+  ):
+    """Test _is_target_changed when target file does not exist."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = '/tmp/cache'
+    mock_getenv.side_effect = (
+        lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
+    )
+    mock_exists.return_value = False
+
+    self.assertFalse(pseudo_atest_main._is_target_changed())
+
+  @mock.patch('pathlib.Path.read_text')
+  @mock.patch('os.path.exists')
+  @mock.patch('atest.atest_utils.get_cache_root')
+  @mock.patch('os.getenv')
+  def test_is_target_changed_matches(
+      self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
+  ):
+    """Test _is_target_changed when target matches."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = '/tmp/cache'
+    mock_getenv.side_effect = (
+        lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
+    )
+    mock_exists.return_value = True
+    mock_read_text.return_value = 'target-variant'
+
+    self.assertFalse(pseudo_atest_main._is_target_changed())
+
+  @mock.patch('pathlib.Path.read_text')
+  @mock.patch('os.path.exists')
+  @mock.patch('atest.atest_utils.get_cache_root')
+  @mock.patch('os.getenv')
+  def test_is_target_changed_does_not_match(
+      self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
+  ):
+    """Test _is_target_changed when target does not match."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = '/tmp/cache'
+    mock_getenv.side_effect = (
+        lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
+    )
+    mock_exists.return_value = True
+    mock_read_text.return_value = 'old-target'
+
+    self.assertTrue(pseudo_atest_main._is_target_changed())
+
+  @mock.patch('atest.atest_utils.get_cache_root')
+  def test_save_target_info_no_cache_root(self, mock_get_cache_root):
+    """Test _save_target_info when cache root is missing."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = ''
+
+    # Should not raise error
+    pseudo_atest_main._save_target_info()
+
+  @mock.patch('pathlib.Path.write_text')
+  @mock.patch('os.makedirs')
+  @mock.patch('atest.atest_utils.get_cache_root')
+  @mock.patch('os.getenv')
+  def test_save_target_info_saves(
+      self, mock_getenv, mock_get_cache_root, mock_makedirs, mock_write_text
+  ):
+    """Test _save_target_info saves correct data."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_get_cache_root.return_value = '/tmp/cache'
+    mock_getenv.side_effect = (
+        lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
+    )
+
+    pseudo_atest_main._save_target_info()
+
+    mock_makedirs.assert_called_once_with('/tmp/cache', exist_ok=True)
+    mock_write_text.assert_called_once_with('target-variant')
 
 
 # pylint: disable=missing-function-docstring
