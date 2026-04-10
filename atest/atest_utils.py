@@ -49,10 +49,10 @@ import zipfile
 
 from atest import atest_decorator
 from atest import constants
-from atest.test_finders import test_info
 from atest.atest_enum import DetectType, ExitCode, FilterType
 from atest.metrics import metrics
 from atest.metrics import metrics_utils
+from atest.test_finders import test_info
 from atest.tf_proto import test_record_pb2
 
 DEFAULT_OUTPUT_ROLLING_LINES = 8
@@ -674,6 +674,7 @@ def is_agentic_invocation() -> bool:
   """Returns True if the current invocation is from an agentic tool."""
   return (
       os.environ.get('GEMINI_CLI', '0') == '1'
+      or os.environ.get('INVOKER_INFO_NAME', '') == 'jetski'
       or os.environ.get('ANTIGRAVITY_AGENT', '0') == '1'
   )
 
@@ -2510,9 +2511,7 @@ def flatten_test_infos(test_infos):
       A list of TestInfos flattened.
   """
   results = []
-  for module, group in sort_and_group(
-      test_infos, lambda x: x.test_name
-  ):
+  for module, group in sort_and_group(test_infos, lambda x: x.test_name):
 
     # module is a string, group is a generator of grouped TestInfos.
     # Module Test, so flatten test_infos:
@@ -2552,6 +2551,7 @@ def flatten_test_infos(test_infos):
     )
   return results
 
+
 def flatten_test_filters(filters):
   """Sort and group test_filters by class_name.
 
@@ -2573,9 +2573,7 @@ def flatten_test_filters(filters):
       A frozenset of test_filters flattened.
   """
   results = set()
-  for class_name, group in sort_and_group(
-      filters, lambda x: x.class_name
-  ):
+  for class_name, group in sort_and_group(filters, lambda x: x.class_name):
 
     # class_name is a string, group is a generator of TestFilters
     assert class_name is not None

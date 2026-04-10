@@ -281,7 +281,7 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
         ),
         # Ensure consistent testing regardless of execution environment.
         mock.patch.dict(
-            'os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'}
+            'os.environ', {'GEMINI_CLI': '0', 'INVOKER_INFO_NAME': '', 'ANTIGRAVITY_AGENT': '0'}
         ),
     ]
     self.mock_sponge_client_cls = self.patchers[0].start()

@@ -16,7 +16,6 @@
 
 """Unittests for result_reporter."""
 
-
 from io import StringIO
 import unittest
 from unittest import mock
@@ -102,7 +101,14 @@ class ResultReporterUnittests(unittest.TestCase):
   """Unit tests for result_reporter.py"""
 
   # Ensure consistent testing regardless of execution environment.
-  @mock.patch.dict('os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'})
+  @mock.patch.dict(
+      'os.environ',
+      {
+          'GEMINI_CLI': '0',
+          'INVOKER_INFO_NAME': '',
+          'ANTIGRAVITY_AGENT': '0',
+      },
+  )
   def setUp(self):
     self.rr = result_reporter.ResultReporter()
 
@@ -363,7 +369,8 @@ class ResultReporterUnittests(unittest.TestCase):
   def test_print_summary_ret_val_err_stat_with_run_error_downgraded(self):
     """Test print_summary method's return value."""
     with mock.patch.dict(
-        'os.environ', {'GEMINI_CLI': '0', 'ANTIGRAVITY_AGENT': '0'}
+        'os.environ',
+        {'GEMINI_CLI': '0', 'INVOKER_INFO_NAME': '', 'ANTIGRAVITY_AGENT': '0'},
     ):
       reporter = result_reporter.ResultReporter(runner_errors_as_warnings=True)
       # PASS Case
@@ -389,7 +396,10 @@ class ResultReporterUnittests(unittest.TestCase):
     try:
       self.rr.set_current_iteration_summary(1)
     except AttributeError:
-      self.fail('set_current_iteration_summary raised AttributeError with failed runner')
+      self.fail(
+          'set_current_iteration_summary raised AttributeError with failed'
+          ' runner'
+      )
 
 
 if __name__ == '__main__':

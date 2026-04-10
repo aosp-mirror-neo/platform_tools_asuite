@@ -24,6 +24,7 @@ use anyhow::Result;
 
 fn is_agentic_invocation() -> bool {
     std::env::var("GEMINI_CLI").ok().as_deref() == Some("1")
+        || std::env::var("INVOKER_INFO_NAME").ok().as_deref() == Some("jetski")
         || std::env::var("ANTIGRAVITY_AGENT").ok().as_deref() == Some("1")
 }
 
