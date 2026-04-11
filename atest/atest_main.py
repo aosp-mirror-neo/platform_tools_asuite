@@ -651,6 +651,8 @@ def setup_metrics_tool_name(no_metrics: bool = False):
 
 def _is_target_changed() -> bool:
   """Check if the lunch target has changed since last run."""
+  if 'TARGET_PRODUCT' not in os.environ or 'TARGET_BUILD_VARIANT' not in os.environ:
+    return False
   current_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
   )
@@ -679,6 +681,8 @@ def _is_target_changed() -> bool:
 
 def _save_target_info():
   """Save the current lunch target info."""
+  if 'TARGET_PRODUCT' not in os.environ or 'TARGET_BUILD_VARIANT' not in os.environ:
+    return
   current_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
   )

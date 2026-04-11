@@ -1133,6 +1133,13 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertFalse(atest_main._is_target_changed())
 
+  @mock.patch('atest.atest_utils.get_cache_root')
+  def test_is_target_changed_missing_env(self, mock_get_cache_root):
+    """Test _is_target_changed when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
+    mock_get_cache_root.return_value = '/tmp/cache'
+    with mock.patch.dict('os.environ', {}, clear=True):
+      self.assertFalse(atest_main._is_target_changed())
+
   @mock.patch('os.path.exists')
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
@@ -1189,6 +1196,15 @@ class AtestMainUnitTests(unittest.TestCase):
 
     # Should not raise error
     atest_main._save_target_info()
+
+  @mock.patch('os.makedirs')
+  @mock.patch('atest.atest_utils.get_cache_root')
+  def test_save_target_info_missing_env(self, mock_get_cache_root, mock_makedirs):
+    """Test _save_target_info when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
+    mock_get_cache_root.return_value = '/tmp/cache'
+    with mock.patch.dict('os.environ', {}, clear=True):
+      atest_main._save_target_info()
+      mock_makedirs.assert_not_called()
 
   @mock.patch('pathlib.Path.write_text')
   @mock.patch('os.makedirs')
