@@ -1129,10 +1129,9 @@ class AtestMainUnitTests(unittest.TestCase):
       self, _mock_getenv, mock_get_cache_root
   ):
     """Test _is_target_changed when cache root is missing."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = ''
 
-    self.assertFalse(pseudo_atest_main._is_target_changed())
+    self.assertFalse(atest_main._is_target_changed())
 
   @mock.patch('os.path.exists')
   @mock.patch('atest.atest_utils.get_cache_root')
@@ -1141,14 +1140,13 @@ class AtestMainUnitTests(unittest.TestCase):
       self, mock_getenv, mock_get_cache_root, mock_exists
   ):
     """Test _is_target_changed when target file does not exist."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
     )
     mock_exists.return_value = False
 
-    self.assertFalse(pseudo_atest_main._is_target_changed())
+    self.assertFalse(atest_main._is_target_changed())
 
   @mock.patch('pathlib.Path.read_text')
   @mock.patch('os.path.exists')
@@ -1158,7 +1156,6 @@ class AtestMainUnitTests(unittest.TestCase):
       self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
   ):
     """Test _is_target_changed when target matches."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
@@ -1166,7 +1163,7 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_exists.return_value = True
     mock_read_text.return_value = 'target-variant'
 
-    self.assertFalse(pseudo_atest_main._is_target_changed())
+    self.assertFalse(atest_main._is_target_changed())
 
   @mock.patch('pathlib.Path.read_text')
   @mock.patch('os.path.exists')
@@ -1176,7 +1173,6 @@ class AtestMainUnitTests(unittest.TestCase):
       self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
   ):
     """Test _is_target_changed when target does not match."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
@@ -1184,16 +1180,15 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_exists.return_value = True
     mock_read_text.return_value = 'old-target'
 
-    self.assertTrue(pseudo_atest_main._is_target_changed())
+    self.assertTrue(atest_main._is_target_changed())
 
   @mock.patch('atest.atest_utils.get_cache_root')
   def test_save_target_info_no_cache_root(self, mock_get_cache_root):
     """Test _save_target_info when cache root is missing."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = ''
 
     # Should not raise error
-    pseudo_atest_main._save_target_info()
+    atest_main._save_target_info()
 
   @mock.patch('pathlib.Path.write_text')
   @mock.patch('os.makedirs')
@@ -1203,13 +1198,12 @@ class AtestMainUnitTests(unittest.TestCase):
       self, mock_getenv, mock_get_cache_root, mock_makedirs, mock_write_text
   ):
     """Test _save_target_info saves correct data."""
-    pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
     )
 
-    pseudo_atest_main._save_target_info()
+    atest_main._save_target_info()
 
     mock_makedirs.assert_called_once_with('/tmp/cache', exist_ok=True)
     mock_write_text.assert_called_once_with('target-variant')

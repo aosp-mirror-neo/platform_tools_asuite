@@ -649,6 +649,52 @@ def setup_metrics_tool_name(no_metrics: bool = False):
     )
 
 
+def _is_target_changed() -> bool:
+  """Check if the lunch target has changed since last run."""
+  current_target = (
+      f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
+  )
+  cache_root = atest_utils.get_cache_root()
+  if not cache_root:
+    logging.debug('Cache root is not available. Skipping target check.')
+    return False
+  target_file = os.path.join(cache_root, 'last_launch_target.txt')
+  if not os.path.exists(target_file):
+    logging.debug('Target file does not exist. Treating as not changed.')
+    return False
+  try:
+    last_target = pathlib.Path(target_file).read_text().strip()
+    if last_target != current_target:
+      logging.debug(
+          'Target changed from %s to %s',
+          last_target,
+          current_target,
+      )
+      return True
+  except IOError as e:
+    logging.debug('Failed to read target file: %s', e)
+    return False
+  return False
+
+
+def _save_target_info():
+  """Save the current lunch target info."""
+  current_target = (
+      f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
+  )
+  cache_root = atest_utils.get_cache_root()
+  if not cache_root:
+    logging.debug('Cache root is not available. Cannot save target info.')
+    return
+  os.makedirs(cache_root, exist_ok=True)
+  target_file = os.path.join(cache_root, 'last_launch_target.txt')
+  try:
+    pathlib.Path(target_file).write_text(current_target)
+    logging.debug('Saved target info: %s', current_target)
+  except IOError as e:
+    logging.debug('Failed to save target file: %s', e)
+
+
 class _AtestMain:
   """Entry point of atest script."""
 
@@ -954,7 +1000,7 @@ class _AtestMain:
       return False
     if self._args.rebuild_module_info:
       return True
-    if self._is_target_changed():
+    if _is_target_changed():
       logging.debug('Found lunch target was changed.')
       return True
     logging.debug('Examinating the consistency of build files...')
@@ -963,49 +1009,6 @@ class _AtestMain:
       logging.debug('Found build files were changed.')
     return build_files_changed
 
-  def _is_target_changed(self) -> bool:
-    """Check if the lunch target has changed since last run."""
-    current_target = (
-        f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
-    )
-    cache_root = atest_utils.get_cache_root()
-    if not cache_root:
-      logging.debug('Cache root is not available. Skipping target check.')
-      return False
-    target_file = os.path.join(cache_root, 'last_launch_target.txt')
-    if not os.path.exists(target_file):
-      logging.debug('Target file does not exist. Treating as not changed.')
-      return False
-    try:
-      last_target = pathlib.Path(target_file).read_text().strip()
-      if last_target != current_target:
-        logging.debug(
-            'Target changed from %s to %s',
-            last_target,
-            current_target,
-        )
-        return True
-    except IOError as e:
-      logging.debug('Failed to read target file: %s', e)
-      return False
-    return False
-
-  def _save_target_info(self):
-    """Save the current lunch target info."""
-    current_target = (
-        f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
-    )
-    cache_root = atest_utils.get_cache_root()
-    if not cache_root:
-      logging.debug('Cache root is not available. Cannot save target info.')
-      return
-    os.makedirs(cache_root, exist_ok=True)
-    target_file = os.path.join(cache_root, 'last_launch_target.txt')
-    try:
-      pathlib.Path(target_file).write_text(current_target)
-      logging.debug('Saved target info: %s', current_target)
-    except IOError as e:
-      logging.debug('Failed to save target file: %s', e)
 
   def _load_module_info(self, force_build: bool = False):
     self._is_out_clean_before_module_info_build = not os.path.exists(
@@ -1024,7 +1027,7 @@ class _AtestMain:
         sqlite_module_cache=self._args.sqlite_module_cache,
     )
     logging.debug('Obtained module info object: %s', self._mod_info)
-    self._save_target_info()
+    _save_target_info()
 
   def _get_test_infos(
       self, indexing_thread: threading.Thread, force_build: bool = False
