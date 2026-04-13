@@ -40,6 +40,7 @@ from atest import module_info_unittest_base
 from atest import unittest_constants as uc
 from atest import unittest_utils
 from atest.acme import acme_utils
+from atest.logstorage import background_uploader
 from atest.test_finders import test_finder_utils
 from atest.test_finders import test_info
 from atest.test_runner_invocation import TestRunnerInvocation
@@ -51,6 +52,11 @@ from pyfakefs import fake_filesystem_unittest
 # pylint: disable=invalid-name
 # TODO(147567606): Replace {serial} with {extra_args} for general extra
 # arguments testing.
+BG_UPLOAD_ARGS = (
+    '--template:map reporters=template/reporters/atest_proto_reporter '
+    '--proto-output-file %s '
+    '--no-use-delimited-api '
+) % os.path.join(uc.TEST_INFO_DIR, constants.ATEST_TEST_RECORD_PROTO)
 RUN_CMD_ARGS = (
     '--log-level-display VERBOSE --log-level VERBOSE --remove-module-buffering'
     '{device_early_release}{serial}'
@@ -294,6 +300,10 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self._global_args = arg_parser.create_atest_arg_parser().parse_args([])
     self._global_args.device_count_config = 0
     mock.patch.object(atest_configs, 'GLOBAL_ARGS', self._global_args).start()
+    mock.patch(
+        'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+        return_value=False,
+    ).start()
 
   def tearDown(self):
     mock.patch.stopall()
@@ -667,6 +677,27 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self.assertIn('--result_arg', run_command[0].split())
 
   @mock.patch(
+      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+      return_value=True,
+  )
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner,
+      '_is_all_tests_parameter_auto_enabled',
+      return_value=False,
+  )
+  @mock.patch('os.environ.get', return_value=None)
+  @mock.patch('atest.atest_utils.get_result_server_args')
+  def test_generate_run_commands_with_background_upload_enabled(
+      self, mock_resultargs, _, _mock_all, _bg_enabled
+  ):
+    """Test generate_run_commands with background upload enabled."""
+    mock_resultargs.return_value = []
+    run_command = self.tr.generate_run_commands([], {})
+
+    for arg in BG_UPLOAD_ARGS.split():
+      self.assertIn(arg, run_command[0].split())
+
+  @mock.patch(
       'atest.test_runners.atest_tf_test_runner.is_log_upload_enabled',
       return_value=False,
   )
@@ -797,7 +828,9 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         self, frozenset([uc.METHOD_FILTER, CLASS2_METHOD_FILTER]), filters
     )
     # Flattening
-    filters = atest_utils.flatten_test_filters({uc.METHOD_FILTER, METHOD2_FILTER})
+    filters = atest_utils.flatten_test_filters(
+        {uc.METHOD_FILTER, METHOD2_FILTER}
+    )
     unittest_utils.assert_strict_equal(
         self, filters, frozenset([uc.FLAT_METHOD_FILTER])
     )
@@ -1137,42 +1170,55 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         ],
     )
 
-  @mock.patch.object(atest_utils, 'get_config_parameter')
-  @mock.patch.object(test_finder_utils, 'get_test_config_and_srcs')
-  def test_is_parameter_auto_enabled_cfg(self, mock_config, mock_cfg_para):
-    """test _is_parameter_auto_enabled_cfg method."""
-    # Test if TF_PARA_INSTANT_APP is match
-    mock_config.return_value = 'test_config', ''
-    mock_cfg_para.return_value = {
-        list(constants.DEFAULT_EXCLUDE_PARAS)[1],
-        list(constants.DEFAULT_EXCLUDE_PARAS)[0],
-    }
-    self.assertFalse(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
-    # Test if DEFAULT_EXCLUDE_NOT_PARAS is match
-    mock_cfg_para.return_value = {
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[0],
-    }
-    self.assertFalse(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
-    # Test if have parameter not in default exclude paras
-    mock_cfg_para.return_value = {
-        'not match parameter',
-        list(constants.DEFAULT_EXCLUDE_PARAS)[1],
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
-    }
-    self.assertTrue(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
+  @mock.patch.object(background_uploader, 'start')
+  def test_start_background_uploader(self, mock_start):
+    """Test background_uploader.start is called."""
+    extra_args = {constants.INVOCATION_ID: 'I123'}
+    run_id = 'run-id'
+
+    background_uploader.start(self.tr.results_dir, run_id, extra_args)
+
+    mock_start.assert_called_once_with(self.tr.results_dir, run_id, extra_args)
+
+  def test_is_parameter_auto_enabled_cfg(self):
+    """Test _is_parameter_auto_enabled_cfg method."""
+    with mock.patch.object(
+        atest_utils, 'get_config_parameter'
+    ) as mock_cfg_para, mock.patch.object(
+        test_finder_utils, 'get_test_config_and_srcs'
+    ) as mock_config:
+      # Test if TF_PARA_INSTANT_APP is match
+      mock_config.return_value = 'test_config', ''
+      mock_cfg_para.return_value = {
+          list(constants.DEFAULT_EXCLUDE_PARAS)[1],
+          list(constants.DEFAULT_EXCLUDE_PARAS)[0],
+      }
+      self.assertFalse(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
+      # Test if DEFAULT_EXCLUDE_NOT_PARAS is match
+      mock_cfg_para.return_value = {
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[0],
+      }
+      self.assertFalse(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
+      # Test if have parameter not in default exclude paras
+      mock_cfg_para.return_value = {
+          'not match parameter',
+          list(constants.DEFAULT_EXCLUDE_PARAS)[1],
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
+      }
+      self.assertTrue(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
 
   @mock.patch.object(
       atf_tr.AtestTradefedTestRunner,

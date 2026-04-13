@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unittest.mock import patch
+from unittest import mock
 from atest import constants
 from atest.logstorage import logstorage_utils
 from pyfakefs import fake_filesystem_unittest
@@ -24,41 +24,41 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     super().setUp()
     self.setUpPyfakefs()
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_request_upload_returns_True(self):
     res = logstorage_utils.is_upload_enabled(self._get_request_upload_args())
 
     self.assertTrue(res)
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_disable_upload_returns_False(self):
     res = logstorage_utils.is_upload_enabled(self._get_disable_upload_args())
 
     self.assertFalse(res)
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', None)
-  @patch('atest.constants.TOKEN_FILE_PATH', None)
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', None)
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', None)
   def test_is_upload_enabled_missing_credentials_returns_False(self):
     res = logstorage_utils.is_upload_enabled(self._get_request_upload_args())
 
     self.assertFalse(res)
 
-  @patch('atest.constants.GTF_TARGETS', {})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_missing_google_tradefed_returns_False(self):
     res = logstorage_utils.is_upload_enabled(self._get_request_upload_args())
 
     self.assertFalse(res)
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_previously_requested_returns_True(self):
     logstorage_utils.is_upload_enabled(self._get_request_upload_args())
 
@@ -68,9 +68,9 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     self.assertTrue(res)
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_previously_disabled_returns_False(self):
     logstorage_utils.is_upload_enabled(self._get_request_upload_args())
     logstorage_utils.is_upload_enabled(self._get_disable_upload_args())
@@ -81,15 +81,25 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     self.assertFalse(res)
 
-  @patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
-  @patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
-  @patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
   def test_is_upload_enabled_never_requested_returns_False(self):
     res = logstorage_utils.is_upload_enabled(
         self._get_unspecified_upload_args()
     )
 
     self.assertFalse(res)
+
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  def test_is_background_upload_enabled(self):
+    res = logstorage_utils.is_background_upload_enabled(
+        self._get_unspecified_upload_args()
+    )
+
+    self.assertTrue(res)
 
   def _get_unspecified_upload_args(self):
     """Returns arg dict with no upload flag."""
