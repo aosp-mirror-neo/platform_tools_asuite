@@ -20,7 +20,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from atest import constants
 from atest import instrumentation_test_fast_run
+from atest.test_finders import test_info
 
 
 class InstrumentationTestFastRunTests(unittest.TestCase):
@@ -266,6 +268,82 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'com.android.test/androidx.test.runner.AndroidJUnitRunner'
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
+
+  @mock.patch('atest.atest_utils.flatten_test_infos')
+  def test_group_filters_by_module_empty_test_infos(self, mock_flatten):
+    """Test _group_filters_by_module with empty test_infos."""
+    mock_flatten.return_value = []
+
+    result = instrumentation_test_fast_run._group_filters_by_module([])
+
+    self.assertEqual(result, {})
+
+  @mock.patch('atest.atest_utils.flatten_test_infos')
+  def test_group_filters_by_module_no_filters(self, mock_flatten):
+    """Test _group_filters_by_module with a TestInfo with no filters."""
+    info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='my_runner',
+        build_targets={'my_target'},
+    )
+    mock_flatten.return_value = [info]
+
+    result = instrumentation_test_fast_run._group_filters_by_module([info])
+
+    self.assertEqual(list(result.keys()), ['my_test_module'])
+    self.assertEqual(result['my_test_module'], [])
+
+  @mock.patch('atest.atest_utils.flatten_test_infos')
+  def test_group_filters_by_module_single_filter(self, mock_flatten):
+    """Test _group_filters_by_module with a TestInfo with a single filter."""
+    info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='my_runner',
+        build_targets={'my_target'},
+        data={
+            constants.TI_FILTER: frozenset([
+                test_info.TestFilter('com.example.TestClass', frozenset())
+            ])
+        }
+    )
+    mock_flatten.return_value = [info]
+
+    result = instrumentation_test_fast_run._group_filters_by_module([info])
+
+    self.assertEqual(list(result.keys()), ['my_test_module'])
+    self.assertEqual(result['my_test_module'], ['com.example.TestClass'])
+
+  @mock.patch('atest.atest_utils.flatten_test_infos')
+  def test_group_filters_by_module_multiple_filters(self, mock_flatten):
+    """Test _group_filters_by_module with multiple types of filters."""
+    info1 = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='my_runner',
+        build_targets={'my_target'},
+        data={
+            constants.TI_FILTER: frozenset([
+                test_info.TestFilter('com.example.TestClass1', frozenset(['method1'])),
+                test_info.TestFilter('com.example.TestClass2', frozenset())
+            ])
+        }
+    )
+    info2 = test_info.TestInfo(
+        test_name='another_test_module',
+        test_runner='my_runner',
+        build_targets={'another_target'},
+        data={
+            constants.TI_FILTER: frozenset([
+                test_info.TestFilter('com.example.TestClass3', frozenset(['method2', 'method3']))
+            ])
+        }
+    )
+    mock_flatten.return_value = [info1, info2]
+
+    result = instrumentation_test_fast_run._group_filters_by_module([info1, info2])
+
+    self.assertEqual(sorted(result.keys()), ['another_test_module', 'my_test_module'])
+    self.assertCountEqual(result['my_test_module'], ['com.example.TestClass1#method1', 'com.example.TestClass2'])
+    self.assertCountEqual(result['another_test_module'], ['com.example.TestClass3#method2', 'com.example.TestClass3#method3'])
 
 
 if __name__ == '__main__':

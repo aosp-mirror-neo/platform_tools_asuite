@@ -353,11 +353,12 @@ def _group_filters_by_module(test_infos: List) -> dict:
   Returns:
       A dictionary mapping module names to lists of test filter strings.
   """
-  module_filters = collections.defaultdict(list)
+  module_filters = {}
   flat_test_infos = atest_utils.flatten_test_infos(test_infos)
 
   for info in flat_test_infos:
     filters = info.data.get(constants.TI_FILTER, frozenset())
+    module_filters[info.test_name] = []
     for tf in filters:
       module_filters[info.test_name].extend(tf.to_list_of_tf_strings())
 
