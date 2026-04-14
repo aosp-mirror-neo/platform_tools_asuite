@@ -447,7 +447,6 @@ class ResultReporter:
     )
     # TODO: b/174535786 - Error handling while uploading test results has
     # unexpected exceptions.
-    # TODO: b/174627499 - Saving this information in atest history.
     if self.test_result_link:
       print(
           f'Test Result uploaded to {au.mark_green(self.test_result_link)}',
