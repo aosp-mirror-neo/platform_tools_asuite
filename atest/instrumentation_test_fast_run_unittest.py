@@ -93,7 +93,9 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), \
+         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
+      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -108,7 +110,9 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), \
+         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
+      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -121,7 +125,9 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), \
+         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
+      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
 
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):
