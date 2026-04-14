@@ -70,7 +70,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     aapt_output = """E: manifest (line=1)
   A: package="com.example.android.test"
   E: instrumentation (line=5)
-    A: android:name(0x010003)="com.example.MyTest"
+    A: android:name(0x010003)="android.testing.TestableInstrumentation"
 """
     mock_run.return_value = subprocess.CompletedProcess(
         args=[], returncode=0, stdout=aapt_output, stderr=''
@@ -78,7 +78,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
 
     runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
 
-    self.assertIsNone(runner)
+    self.assertIsNotNone(runner)
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -88,6 +88,21 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   A: package="com.example.android.test"
   E: instrumentation (line=5)
     A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+
+    self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('/path/to/apk'))
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_is_instrumentation_fast_run_supported_no_runner_keyword(self, mock_run, _):
+    """Test is_instrumentation_fast_run_supported function."""
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="android.test.TestableInstrumentation"
 """
     mock_run.return_value = subprocess.CompletedProcess(
         args=[], returncode=0, stdout=aapt_output, stderr=''

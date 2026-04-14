@@ -122,11 +122,10 @@ def is_instrumentation_fast_run_supported(apk_path: str) -> bool:
 
   Returns:
       True if the package and runner names are successfully extracted
-      and the runner name contains 'Runner'.
+      and the extracted runner name is not empty.
   """
 
-  package, runner = _extract_package_and_runner(apk_path)
-  return bool(package and runner and 'Runner' in runner)
+  return _get_instrumentation_runner_from_apk(apk_path) is not None
 
 
 def install_apk(apk_path: str, module_name: str) -> bool:
@@ -339,7 +338,7 @@ def _get_instrumentation_runner_from_apk(apk_path: str) -> 'InstrumentationTestF
       An InstrumentationTestFastRunner instance if successful and valid, None otherwise.
   """
   package, runner = _extract_package_and_runner(apk_path)
-  if not package or not runner or 'Runner' not in runner:
+  if not package or not runner:
     return None
   return InstrumentationTestFastRunner(package, runner)
 
