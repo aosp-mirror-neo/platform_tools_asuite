@@ -19,14 +19,12 @@ overhead of TradeFed. It parses APK manifests to discover package and runner
 names, and manages device interactions like APK installation and test execution.
 """
 
-
 import logging
 import os
 import re
 import subprocess
 from typing import List, Tuple
 import xml.etree.ElementTree as ET
-import collections
 from atest import atest_utils
 from atest import constants
 from atest.atest_enum import ExitCode
@@ -114,16 +112,17 @@ class InstrumentationTestFastRunner:
     subprocess.run(cmd, check=True)
 
 
-def is_instrumentation_fast_run_supported(apk_path: str) -> bool:
-  """Check if the given APK supports fast run mode.
+def is_instrumentation_fast_run_supported(module_name: str) -> bool:
+  """Check if the given module supports fast run mode.
 
   Args:
-      apk_path: The path to the APK file.
+      module_name: The name of the module.
 
   Returns:
       True if the package and runner names are successfully extracted
       and the extracted runner name is not empty.
   """
+  apk_path = _get_apk_path(module_name)
 
   return _get_instrumentation_runner_from_apk(apk_path) is not None
 
@@ -410,7 +409,9 @@ def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str
   return ExitCode.SUCCESS
 
 
-def _get_apk_path(module_name: str, out_dir: str, primary_abi: str) -> str | None:
+def _get_apk_path(
+    module_name: str, out_dir: str | None = None, primary_abi: str | None = None
+) -> str | None:
   """Get the APK path and verify it exists.
 
   Args:
@@ -421,12 +422,25 @@ def _get_apk_path(module_name: str, out_dir: str, primary_abi: str) -> str | Non
   Returns:
       The path to the APK file if it exists, None otherwise.
   """
+  if not out_dir:
+    out_dir = os.environ.get('ANDROID_PRODUCT_OUT')
+    if not out_dir:
+      return None
+  if not primary_abi:
+    primary_abi = _get_primary_abi()
+    if not primary_abi:
+      return None
+
   apk_filename = f'{module_name}.apk'
-  apk_path = os.path.join(out_dir, 'testcases', module_name, primary_abi, apk_filename)
+  apk_path = os.path.join(
+      out_dir, 'testcases', module_name, primary_abi, apk_filename
+  )
   logging.debug('apk_path: %s', apk_path)
 
   if not os.path.exists(apk_path):
-    atest_utils.print_and_log_error(f'APK not found for {module_name} at {apk_path}')
+    atest_utils.print_and_log_error(
+        f'APK not found for {module_name} at {apk_path}'
+    )
     return None
   return apk_path
 
