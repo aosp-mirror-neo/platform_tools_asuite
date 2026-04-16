@@ -493,14 +493,22 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
               subproc.stdout,
               height if height else atest_utils.DEFAULT_OUTPUT_ROLLING_LINES,
           ),
-          kwargs={'log_file_path': os.path.join(self.results_dir, 'subprocess_output_tradefed.txt')},
+          kwargs={
+              'log_file_path': os.path.join(
+                  self.results_dir, 'subprocess_output_tradefed.txt'
+              )
+          },
       ).start()
 
-    self.handle_subprocess(
-        subproc,
-        partial(self._start_monitor, server, subproc, reporter, extra_args),
-    )
-    server.close()
+    try:
+      self.handle_subprocess(
+          subproc,
+          partial(self._start_monitor, server, subproc, reporter, extra_args),
+      )
+    except TradeFedExitError as e:
+      atest_utils.colorful_print(str(e), constants.RED)
+    finally:
+      server.close()
     ret_code |= self.wait_for_subprocess(subproc)
     return ret_code
 

@@ -368,13 +368,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
       mock_subproc.poll.side_effect = None
       capture_output = StringIO()
       sys.stdout = capture_output
-      self.assertRaises(
-          atf_tr.TradeFedExitError,
-          self.tr.run_tests_pretty,
-          [MODULE2_INFO],
-          {},
-          mock_reporter,
-      )
+      self.tr.run_tests_pretty([MODULE2_INFO], {}, mock_reporter)
 
     sys.stdout = sys.__stdout__
     self.assertTrue('tf msg' in capture_output.getvalue())

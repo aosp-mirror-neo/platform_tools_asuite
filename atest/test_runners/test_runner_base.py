@@ -187,7 +187,7 @@ class TestRunnerBase:
         logging.debug('Subproc already terminated, skipping')
       finally:
         full_output = ''
-        if self._subprocess_stdout:
+        if self._subprocess_stdout and not self._subprocess_stdout.closed:
           full_output = self._subprocess_stdout.read()
         elif self.test_log_file:
           with open(self.test_log_file.name, 'r', encoding='utf-8') as f:
