@@ -263,3 +263,11 @@ early_device_check = RolloutControlledFeature(
     feature_id=7,
     randomization_type=_RandomizationType.BY_RUN_ID,
 )
+
+background_result_upload = RolloutControlledFeature(
+    name='Background result upload',
+    owners=['asaidak@google.com'],
+    rollout_percentage=0,
+    env_control_flag='BACKGROUND_RESULT_UPLOAD',
+    feature_id=8,
+)
