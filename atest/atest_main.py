@@ -1280,7 +1280,7 @@ class _AtestMain:
       build_targets.add(f'-j{self._args.build_j}')
 
     build_start = time.time()
-    success = atest_utils.build(build_targets)
+    success = atest_utils.build(build_targets, results_dir=self._results_dir)
     self._build_duration = time.time() - build_start
     metrics.BuildFinishEvent(
         duration=metrics_utils.convert_duration(self._build_duration),

@@ -324,6 +324,7 @@ def stream_io_output(
     full_output_receiver: IO = None,
     io_output: IO = None,
     is_io_output_atty=None,
+    log_file_path: str = None,
 ):
   """Stream an IO output with max number of rolling lines to display if set.
 
@@ -334,105 +335,133 @@ def stream_io_output(
       full_output_receiver: Optional io to receive the full output.
       io_output: The file-like object to write the output to.
       is_io_output_atty: Whether the io_output is a TTY.
+      log_file_path: Optional path to a file to save the streamed output.
   """
   if io_output is None:
     io_output = _original_sys_stdout
   if is_io_output_atty is None:
     is_io_output_atty = _has_colors(io_output)
-  if not max_lines or not is_io_output_atty:
+
+  log_file = None
+  if log_file_path:
+    try:
+      log_file = open(log_file_path, 'w', encoding='utf-8')
+    except IOError as e:
+      logging.debug('Failed to open log file %s: %s', log_file_path, e)
+
+  try:
+    if not max_lines or not is_io_output_atty:
+      for line in iter(io_input.readline, ''):
+        if not line:
+          break
+        if full_output_receiver is not None:
+          full_output_receiver.write(
+              line if isinstance(line, str) else line.decode('utf-8')
+          )
+        if log_file:
+          try:
+            log_file.write(
+                line if isinstance(line, str) else line.decode('utf-8')
+            )
+          except IOError:
+            pass
+        io_output.write(line)
+        io_output.flush()
+      return
+
+    term_width, _ = get_terminal_size()
+    last_lines = deque(maxlen=max_lines)
+    is_rolling = True
+
+    def reset_output():
+      if is_rolling and last_lines:
+        io_output.write(_BASH_CLEAR_PREVIOUS_LINE_CODE * (len(last_lines) + 2))
+
+    def write_output(new_lines: list[str]):
+      if not is_rolling:
+        return
+      last_lines.extend(new_lines)
+      lines = ['========== Rolling subprocess output ==========']
+      lines.extend(last_lines)
+      lines.append('-----------------------------------------------')
+      io_output.write('\n'.join(lines))
+      io_output.write('\n')
+      io_output.flush()
+
+    original_stdout = sys.stdout
+    original_stderr = sys.stderr
+
+    original_stdout.write('\n')
+
+    lock = threading.Lock()
+
+    class SafeStdout:
+
+      def __init__(self):
+        self._buffers = []
+
+      def write(self, buf: str) -> None:
+        if len(buf) == 1 and buf[0] == '\n' and self._buffers:
+          with lock:
+            reset_output()
+            original_stdout.write(''.join(self._buffers))
+            original_stdout.write('\n')
+            original_stdout.flush()
+            write_output([])
+            self._buffers.clear()
+        else:
+          self._buffers.append(buf)
+
+      def flush(self) -> None:
+        original_stdout.flush()
+
+    sys.stdout = SafeStdout()
+    sys.stderr = sys.stdout
+
     for line in iter(io_input.readline, ''):
       if not line:
         break
+      line = line.decode('utf-8') if isinstance(line, bytes) else line
+      if _is_useless_print(line):
+        continue
       if full_output_receiver is not None:
-        full_output_receiver.write(
-            line if isinstance(line, str) else line.decode('utf-8')
-        )
-      io_output.write(line)
-      io_output.flush()
-    return
+        full_output_receiver.write(line)
+      if log_file:
+        try:
+          log_file.write(line)
+        except IOError:
+          pass
+      line = line.rstrip().replace('\t', '  ')
+      # Split the line if it's longer than the terminal width
+      wrapped_lines = (
+          [line]
+          if len(line) <= term_width
+          else [line[i : i + term_width] for i in range(0, len(line), term_width)]
+      )
+      with lock:
+        reset_output()
+        write_output(wrapped_lines)
 
-  term_width, _ = get_terminal_size()
-  last_lines = deque(maxlen=max_lines)
-  is_rolling = True
-
-  def reset_output():
-    if is_rolling and last_lines:
-      io_output.write(_BASH_CLEAR_PREVIOUS_LINE_CODE * (len(last_lines) + 2))
-
-  def write_output(new_lines: list[str]):
-    if not is_rolling:
-      return
-    last_lines.extend(new_lines)
-    lines = ['========== Rolling subprocess output ==========']
-    lines.extend(last_lines)
-    lines.append('-----------------------------------------------')
-    io_output.write('\n'.join(lines))
-    io_output.write('\n')
-    io_output.flush()
-
-  original_stdout = sys.stdout
-  original_stderr = sys.stderr
-
-  original_stdout.write('\n')
-
-  lock = threading.Lock()
-
-  class SafeStdout:
-
-    def __init__(self):
-      self._buffers = []
-
-    def write(self, buf: str) -> None:
-      if len(buf) == 1 and buf[0] == '\n' and self._buffers:
-        with lock:
-          reset_output()
-          original_stdout.write(''.join(self._buffers))
-          original_stdout.write('\n')
-          original_stdout.flush()
-          write_output([])
-          self._buffers.clear()
-      else:
-        self._buffers.append(buf)
-
-    def flush(self) -> None:
-      original_stdout.flush()
-
-  sys.stdout = SafeStdout()
-  sys.stderr = sys.stdout
-
-  for line in iter(io_input.readline, ''):
-    if not line:
-      break
-    line = line.decode('utf-8') if isinstance(line, bytes) else line
-    if _is_useless_print(line):
-      continue
-    if full_output_receiver is not None:
-      full_output_receiver.write(line)
-    line = line.rstrip().replace('\t', '  ')
-    # Split the line if it's longer than the terminal width
-    wrapped_lines = (
-        [line]
-        if len(line) <= term_width
-        else [line[i : i + term_width] for i in range(0, len(line), term_width)]
-    )
     with lock:
       reset_output()
-      write_output(wrapped_lines)
+      is_rolling = False
+      io_output.write(_BASH_RESET_CODE)
+      io_output.flush()
 
-  with lock:
-    reset_output()
-    is_rolling = False
-    io_output.write(_BASH_RESET_CODE)
-    io_output.flush()
+    sys.stdout = original_stdout
+    sys.stderr = original_stderr
 
-  sys.stdout = original_stdout
-  sys.stderr = original_stderr
-
-  io_input.close()
+    io_input.close()
+  finally:
+    if log_file:
+      try:
+        log_file.close()
+      except IOError:
+        pass
 
 
 def run_limited_output(
-    cmd, env_vars=None, shell=False, start_new_session=False
+    cmd, env_vars=None, shell=False, start_new_session=False, log_file_path=None
 ):
   """Runs a given command and streams the output on a single line in stdout.
 
@@ -442,6 +471,7 @@ def run_limited_output(
       shell: Optional arg. Whether to use shell to run the command.
       start_new_session: Optional arg. Whether to start a new session for the
         command.
+      log_file_path: Optional path to a file to save the streamed output.
 
   Raises:
       subprocess.CalledProcessError: When the command exits with a non-0
@@ -463,6 +493,7 @@ def run_limited_output(
         DEFAULT_OUTPUT_ROLLING_LINES,
         full_output_receiver,
         _original_sys_stdout,
+        log_file_path=log_file_path,
     )
     returncode = proc.wait()
     if returncode:
@@ -509,11 +540,12 @@ def update_build_env(env: Dict[str, str]):
   _BUILD_ENV.update(env)
 
 
-def build(build_targets: Set[str]):
+def build(build_targets: Set[str], results_dir: str = None):
   """Shell out and invoke run_build_cmd to make build_targets.
 
   Args:
       build_targets: A set of strings of build targets to make.
+      results_dir: Optional directory to save build logs.
 
   Returns:
       Boolean of whether build command was successful, True if nothing to
@@ -532,24 +564,25 @@ def build(build_targets: Set[str]):
   )
   logging.debug('Building Dependencies: %s', ' '.join(build_targets))
   cmd = get_build_cmd() + list(build_targets)
-  return _run_build_cmd(cmd, _BUILD_ENV)
+  return _run_build_cmd(cmd, _BUILD_ENV, results_dir=results_dir)
 
 
 def _run_build_cmd_with_limited_output(
-    cmd: List[str], env_vars: Dict[str, str] = None
+    cmd: List[str], env_vars: Dict[str, str] = None, log_file_path: str = None
 ) -> None:
   """Runs the build command and streams the output on a single line in stdout.
 
   Args:
       cmd: A list of strings representing the command to run.
       env_vars: Optional arg. Dict of env vars to set during build.
+      log_file_path: Optional path to a file to save the streamed output.
 
   Raises:
       subprocess.CalledProcessError: When the command exits with a non-0
           exitcode.
   """
   try:
-    run_limited_output(cmd, env_vars=env_vars)
+    run_limited_output(cmd, env_vars=env_vars, log_file_path=log_file_path)
   except subprocess.CalledProcessError as e:
     # get error log from "OUT_DIR/error.log"
     error_log_file = get_build_out_dir('error.log')
@@ -563,12 +596,13 @@ def _run_build_cmd_with_limited_output(
     raise subprocess.CalledProcessError(e.returncode, e.cmd, output)
 
 
-def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str]):
+def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str], results_dir: str = None):
   """The main process of building targets.
 
   Args:
       cmd: A list of soong command.
       env_vars: Dict of environment variables used for build.
+      results_dir: Optional directory to save build logs.
 
   Returns:
       Boolean of whether build command was successful, True if nothing to
@@ -592,7 +626,10 @@ def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str]):
           ' finishes.)',
           end='',
       )
-      _run_build_cmd_with_limited_output(cmd, env_vars=env_vars)
+      log_file_path = None
+      if results_dir:
+        log_file_path = os.path.join(results_dir, 'subprocess_output_build.txt')
+      _run_build_cmd_with_limited_output(cmd, env_vars=env_vars, log_file_path=log_file_path)
     _send_build_condition_metrics(build_profiler, cmd)
     print_and_log_info('Build successful')
     return True

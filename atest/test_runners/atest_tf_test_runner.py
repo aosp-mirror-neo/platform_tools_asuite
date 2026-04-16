@@ -493,6 +493,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
               subproc.stdout,
               height if height else atest_utils.DEFAULT_OUTPUT_ROLLING_LINES,
           ),
+          kwargs={'log_file_path': os.path.join(self.results_dir, 'subprocess_output_tradefed.txt')},
       ).start()
 
     self.handle_subprocess(
