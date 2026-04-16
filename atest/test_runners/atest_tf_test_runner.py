@@ -23,6 +23,7 @@ from abc import ABC, abstractmethod
 import dataclasses
 import enum
 from functools import partial
+from importlib import resources
 import json
 import logging
 import os
@@ -31,6 +32,8 @@ import re
 import select
 import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Dict, List, Set, Tuple
@@ -46,6 +49,8 @@ from atest.acme import acme_utils
 from atest.atest_enum import DetectType, ExitCode
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
+from atest.logstorage import background_uploader
+from atest.logstorage import log_uploader
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.test_finders import test_finder_utils
@@ -171,6 +176,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
   ):
     """Init stuff for base class."""
     super().__init__(results_dir, **kwargs)
+    self._upload_thread = None
+    self._upload_result = (None, None, {})
     self.module_info = mod_info
     self.log_path = os.path.join(results_dir, LOG_FOLDER_NAME)
     # (b/275537997) results_dir could be '' in test_runner_handler; only
@@ -349,15 +356,19 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       logging.debug('perf mode is enabled, setting extra invocation properties')
       perf_mode.set_invocation_properties(invocation_properties)
 
-    creds, inv = (
-        logstorage_utils.do_upload_flow(extra_args, invocation_properties)
-        if logstorage_utils.is_upload_enabled(extra_args)
-        else (None, None)
-    )
-    metrics.LocalDetectEvent(
-        detect_type=DetectType.UPLOAD_FLOW_MS,
-        result=int((time.time() - upload_start) * 1000),
-    )
+    creds, inv = None, None
+    if logstorage_utils.is_upload_enabled(extra_args):
+      # Start upload flow early to ensure
+      # INVOCATION_ID is set for generate_run_commands.
+      self._start_upload_flow_thread(extra_args, invocation_properties)
+      creds, inv = self._get_upload_flow_result(extra_args, block=True)
+      metrics.LocalDetectEvent(
+          detect_type=DetectType.UPLOAD_FLOW_MS,
+          result=int((time.time() - upload_start) * 1000),
+      )
+    elif logstorage_utils.is_background_upload_enabled(extra_args):
+      self._start_upload_flow_thread(extra_args, invocation_properties)
+
     try:
       verify_key = atest_utils.get_verify_key(
           [test_infos[0].test_name], extra_args
@@ -396,6 +407,20 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           )
         finally:
           logging.disable(logging.NOTSET)
+
+      if logstorage_utils.is_background_upload_enabled(extra_args):
+        # Wait for invocation if it wasn't a sync upload
+        _, inv = self._get_upload_flow_result(extra_args, block=False)
+        if inv:
+          print(
+              'Test Results are being uploaded to %s in the background.'
+              % atest_utils.mark_green(
+                  constants.RESULT_LINK % inv['invocationId']
+              )
+          )
+          background_uploader.start(
+              self.results_dir, metrics.get_run_id(), extra_args
+          )
     return result
 
   def run_tests_raw(self, test_infos, extra_args, reporter):
@@ -966,6 +991,16 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       test_args.append(
           '--stub-build-target %s' % extra_args[constants.BUILD_TARGET]
       )
+
+    if logstorage_utils.is_background_upload_enabled(extra_args):
+      test_args.extend([
+          '--template:map',
+          'reporters=template/reporters/atest_proto_reporter',
+          '--proto-output-file',
+          self.log_args['proto_path'],
+          '--no-use-delimited-api',
+      ])
+
     for info in test_infos:
       if atest_utils.get_test_and_mainline_modules(info.test_name):
         # TODO(b/253641058) Remove this once mainline module
@@ -1041,6 +1076,52 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     run_commands = [self._RUN_CMD.format(**self.run_cmd_dict)]
     logging.debug('TF test runner generated run commands %s', run_commands)
     return run_commands
+
+  def _start_upload_flow_thread(self, extra_args, invocation_properties):
+    """Starts a background thread to handle the upload flow creation."""
+
+    def _thread_target():
+      try:
+        # Use a temporary dict to capture updates from do_upload_flow
+        # without affecting the main thread's extra_args prematurely.
+        temp_args = {}
+        creds, inv = logstorage_utils.do_upload_flow(
+            temp_args, invocation_properties
+        )
+        self._upload_result = (creds, inv, temp_args)
+      except Exception as e:
+        logging.error('Error in background upload flow creation: %s', e)
+
+    self._upload_thread = threading.Thread(target=_thread_target)
+    self._upload_thread.start()
+
+  def _get_upload_flow_result(self, extra_args, block):
+    """Waits for and returns the background upload flow result."""
+    if self._upload_thread:
+      if not block and self._upload_thread.is_alive():
+        return None, None
+      self._upload_thread.join()
+      self._upload_thread = None
+
+    if not self._upload_result:
+      return None, None
+
+    creds, inv, temp_args = self._upload_result
+
+    if inv:
+      # Sync the IDs back to the main extra_args
+      if temp_args:
+        # Full flow (sync upload case)
+        for key in [
+            constants.INVOCATION_ID,
+            constants.WORKUNIT_ID,
+            constants.LOCAL_BUILD_ID,
+            constants.BUILD_TARGET,
+        ]:
+          if key in temp_args:
+            extra_args[key] = temp_args[key]
+
+    return creds, inv
 
   def _is_all_tests_parameter_auto_enabled(self, test_infos):
     """Check if all the test infos are parameter auto enabled.

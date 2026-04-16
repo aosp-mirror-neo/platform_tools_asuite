@@ -66,6 +66,7 @@ python_binary_host {
         ":adte-owners-files",
         ":atest_flag_list_for_completion",
         ":atest_log_uploader",
+        ":atest_background_uploader",
     ],
     // Make atest's built name be atest-dev
     stem: "atest-dev",
@@ -78,6 +79,12 @@ python_binary_host {
     name: "atest_log_uploader",
     defaults: ["atest_binary_defaults"],
     main: "logstorage/log_uploader.py",
+}
+
+python_binary_host {
+    name: "atest_background_uploader",
+    defaults: ["atest_binary_defaults"],
+    main: "logstorage/background_uploader.py",
 }
 
 // A helper binary used to generate the atest_flag_list_for_completion.txt
