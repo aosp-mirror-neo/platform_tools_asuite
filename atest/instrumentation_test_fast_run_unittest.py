@@ -129,6 +129,13 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
          mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
       self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
 
+  @mock.patch('logging.warning')
+  def test_is_instrumentation_fast_run_supported_exception(self, mock_log_warning):
+    """Test is_instrumentation_fast_run_supported function when an exception is raised."""
+    with mock.patch('atest.instrumentation_test_fast_run._get_apk_path', side_effect=Exception('test error')):
+      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
+      mock_log_warning.assert_called_once()
+
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):
     """Test _get_primary_abi function."""

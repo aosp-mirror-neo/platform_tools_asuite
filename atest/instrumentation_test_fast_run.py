@@ -122,9 +122,15 @@ def is_instrumentation_fast_run_supported(module_name: str) -> bool:
       True if the package and runner names are successfully extracted
       and the extracted runner name is not empty.
   """
-  apk_path = _get_apk_path(module_name)
+  try:
+    apk_path = _get_apk_path(module_name)
+    if not apk_path:
+      return False
 
-  return _get_instrumentation_runner_from_apk(apk_path) is not None
+    return _get_instrumentation_runner_from_apk(apk_path) is not None
+  except Exception as e:
+    logging.warning(f'Failed to check fast run support for {module_name}: {e}')
+    return False
 
 
 def install_apk(apk_path: str, module_name: str) -> bool:
