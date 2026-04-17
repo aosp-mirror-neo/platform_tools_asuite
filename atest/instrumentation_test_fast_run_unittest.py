@@ -129,6 +129,42 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
          mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
       self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
 
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported',
+      autospec=True
+  )
+  def test_partition_test_infos_by_fast_run_support_correctly_categorized(self, mock_supported):
+    module_supported = {
+      'module_a': True,
+      'module_b': True,
+    }
+    mock_supported.side_effect = lambda module: module_supported.get(module, False)
+    test_info_a = test_info.TestInfo(
+        test_name='module_a',
+        test_runner='runner_a',
+        build_targets={'target_a'},
+    )
+    test_info_b = test_info.TestInfo(
+        test_name='module_b',
+        test_runner='runner_b',
+        build_targets={'target_b'},
+    )
+    test_info_c = test_info.TestInfo(
+        test_name='module_c',
+        test_runner='runner_c',
+        build_targets={'target_c'},
+    )
+    test_infos = [test_info_b, test_info_c, test_info_a]
+    expected_supported_infos = [test_info_b, test_info_a]
+    expected_unsupported_infos = [test_info_c]
+
+    supported_infos, unsupported_infos = (
+        instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(test_infos)
+    )
+
+    self.assertEqual(supported_infos, expected_supported_infos)
+    self.assertEqual(unsupported_infos, expected_unsupported_infos)
+
   @mock.patch('logging.warning')
   def test_is_instrumentation_fast_run_supported_exception(self, mock_log_warning):
     """Test is_instrumentation_fast_run_supported function when an exception is raised."""

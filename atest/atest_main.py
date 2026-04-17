@@ -1588,10 +1588,51 @@ class _AtestMain:
       if error_code is not None:
         return error_code
 
+      is_b_specified = self._args.steps and constants.BUILD_STEP in self._args.steps
+      if self._args.experimental_fast_run and not is_b_specified:
+        self._steps.build = False
+
       if self._steps.build:
         error_code = self._run_build_step()
         if error_code is not None:
           return error_code
+
+      if self._args.experimental_fast_run:
+        _, not_supported_test_infos = (
+            instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(self._test_infos)
+        )
+        if not_supported_test_infos:
+          atest_utils.print_and_log_error(
+              "There are some tests do not support fast run mode: "
+              f"{', '.join([t_info.test_name for t_info in not_supported_test_infos])}"
+          )
+          return ExitCode.FAST_RUN_NOT_SUPPORTED
+        atest_utils.colorful_print(
+            "Running tests in fast mode is still experimental. This might not behave in the "
+            "expected way when requiring some additional device setups outside the instrumentation "
+            "APK or when tests are supposed to run with multiple users.",
+            constants.YELLOW
+        )
+        if not is_b_specified:
+          atest_utils.colorful_print(
+              "If you need to rebuild the test, please run --experimental-fast-run -b.",
+              constants.CYAN
+          )
+        return self._run_fast_instrumentation_tests()
+      else:
+        if rollout_control.fast_run_banner_display.is_enabled():
+          if self._test_infos:
+            supported_test_infos, not_supported_test_infos = (
+                instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(self._test_infos)
+            )
+            if supported_test_infos and not not_supported_test_infos:
+              self._banner_printer.register(
+                'We detected that the instrumentation tests '
+                f'({", ".join([t_info.test_name for t_info in supported_test_infos])}) support '
+                'fast run mode. If you would like to try fast run mode, please add '
+                '`--experimental-fast-run` flag to the command when running these tests.'
+                '\n'
+            )
 
       acloud_status = self._check_acloud_status()
       if acloud_status:

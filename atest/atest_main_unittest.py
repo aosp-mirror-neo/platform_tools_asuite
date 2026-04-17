@@ -473,6 +473,125 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_execute.assert_called_once_with(['test_info1'])
     self.assertEqual(exit_code, 0)
 
+  @mock.patch('atest.instrumentation_test_fast_run.partition_test_infos_by_fast_run_support')
+  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch.object(atest_main._AtestMain, '_run_fast_instrumentation_tests')
+  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_update_build_env')
+  @mock.patch.object(atest_main._AtestMain, '_send_start_event')
+  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
+  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  def test_run_all_steps_experimental_fast_run_supported(
+      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
+      _mock_send_start, _mock_update_build, _mock_check_envs,
+      _mock_load_test_info, mock_run_fast, mock_is_supported, mock_partition
+  ):
+    """Test _run_all_steps with experimental_fast_run enabled and supported tests."""
+    mock_is_supported.return_value = True
+    mock_run_fast.return_value = 0
+    mock_partition.return_value = ([mock.Mock(test_name='test1')], [])
+
+    atest = atest_main._AtestMain(['atest', '--experimental-fast-run'])
+    atest._args = atest_main._parse_args(argv=['--experimental-fast-run'])
+    atest._test_infos = [mock.Mock(test_name='test1')]
+    atest._steps = mock.Mock(build=True)
+
+    exit_code = atest._run_all_steps()
+
+    mock_run_fast.assert_called_once()
+    self.assertEqual(exit_code, 0)
+
+  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch.object(atest_main._AtestMain, '_run_fast_instrumentation_tests')
+  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_update_build_env')
+  @mock.patch.object(atest_main._AtestMain, '_send_start_event')
+  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
+  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  @mock.patch('logging.error')
+  def test_run_all_steps_experimental_fast_run_not_supported(
+      self, mock_log_error, _mock_early_check, _mock_start_acloud, _mock_handle_special,
+      _mock_send_start, _mock_update_build, _mock_check_envs,
+      _mock_load_test_info, mock_run_fast, mock_is_supported
+  ):
+    """Test _run_all_steps with experimental_fast_run enabled and unsupported tests."""
+    mock_is_supported.return_value = False
+
+    atest = atest_main._AtestMain(['atest', '--experimental-fast-run'])
+    atest._args = atest_main._parse_args(argv=['--experimental-fast-run'])
+    atest._test_infos = [mock.Mock(test_name='test1')]
+    atest._steps = mock.Mock(build=True)
+
+    exit_code = atest._run_all_steps()
+
+    mock_run_fast.assert_not_called()
+    mock_log_error.assert_called_once()
+    self.assertEqual(exit_code, ExitCode.FAST_RUN_NOT_SUPPORTED)
+
+  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch.object(rollout_control.fast_run_banner_display, 'is_enabled', return_value=True)
+  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_update_build_env')
+  @mock.patch.object(atest_main._AtestMain, '_send_start_event')
+  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
+  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  def test_run_all_steps_banner_displayed(
+      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
+      _mock_send_start, _mock_update_build, _mock_check_envs,
+      _mock_load_test_info, _mock_banner_enabled, mock_is_supported
+  ):
+    """Test _run_all_steps with banner displayed."""
+    mock_is_supported.return_value = True
+
+    atest = atest_main._AtestMain(['atest'])
+    atest._args = atest_main._parse_args(argv=[])
+    atest._test_infos = [mock.Mock(test_name='test1')]
+    atest._banner_printer = mock.Mock()
+    atest._steps = mock.Mock(build=False)
+    atest._test_execution_plan = mock.Mock()
+    atest._test_execution_plan.requires_device_update.return_value = False
+
+    atest._run_all_steps()
+
+    atest._banner_printer.register.assert_called_once()
+    mock_is_supported.assert_called_once()
+
+  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch.object(rollout_control.fast_run_banner_display, 'is_enabled', return_value=False)
+  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_update_build_env')
+  @mock.patch.object(atest_main._AtestMain, '_send_start_event')
+  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
+  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  def test_run_all_steps_banner_not_displayed(
+      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
+      _mock_send_start, _mock_update_build, _mock_check_envs,
+      _mock_load_test_info, _mock_banner_enabled, mock_is_supported
+  ):
+    """Test _run_all_steps with banner not displayed."""
+    mock_is_supported.return_value = True
+
+    atest = atest_main._AtestMain(['atest'])
+    atest._args = atest_main._parse_args(argv=[])
+    atest._test_infos = [mock.Mock(test_name='test1')]
+    atest._banner_printer = mock.Mock()
+    atest._steps = mock.Mock(build=False)
+    atest._test_execution_plan = mock.Mock()
+    atest._test_execution_plan.requires_device_update.return_value = False
+
+    atest._run_all_steps()
+
+    atest._banner_printer.register.assert_not_called()
+    mock_is_supported.assert_not_called()
+
   @mock.patch.object(
       atest_main, '_missing_environment_variables', return_value=False
   )

@@ -292,6 +292,14 @@ background_result_upload = RolloutControlledFeature(
     feature_id=8,
 )
 
+fast_run_banner_display = RolloutControlledFeature(
+    name='Fast run banner display',
+    rollout_percentage=0,
+    env_control_flag='FAST_RUN_BANNER_DISPLAY',
+    feature_id=9,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+)
+
 config_minimal_build = RolloutControlledFeature(
     name='Minimal build for CONFIG test runner',
     rollout_percentage=5,

@@ -133,6 +133,29 @@ def is_instrumentation_fast_run_supported(module_name: str) -> bool:
     return False
 
 
+def partition_test_infos_by_fast_run_support(
+    test_infos: List
+) -> tuple[List, List]:
+  """Partitions test infos based on fast run support.
+
+  Args:
+    test_infos: A sequence of test infos.
+
+  Returns:
+    A tuple containing two lists:
+    - The first list contains test infos for which fast run is supported.
+    - The second list contains test infos for which fast run is not supported.
+  """
+  supported_test_infos = []
+  unsupported_test_infos  = []
+  for t_info in test_infos:
+    if is_instrumentation_fast_run_supported(t_info.test_name):
+      supported_test_infos.append(t_info)
+    else:
+      unsupported_test_infos.append(t_info)
+  return supported_test_infos, unsupported_test_infos
+
+
 def install_apk(apk_path: str, module_name: str) -> bool:
   """Installs the APK on the device.
 
