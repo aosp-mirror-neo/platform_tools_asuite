@@ -554,9 +554,16 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         ' --atest-include-filter'
         ' CtsSecurityTestCases:android.security.cts.PermissionMemoryFootprintTest#checkAppsCantIncreasePermissionSizeAfterCreating'
         ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
-        ' VERBOSE --no-early-device-release --enable-parameterized-modules'
-        ' --exclude-module-parameters instant_app --exclude-module-parameters'
-        ' multi_abi --exclude-module-parameters secondary_user'
+        ' VERBOSE --remove-module-buffering --no-early-device-release'
+        ' --test-arg'
+        ' com.android.tradefed.testtype.AndroidJUnitTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
+        ' --test-arg'
+        ' com.android.compatibility.common.tradefed.testtype.JarHostTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
+        ' --test-arg'
+        ' com.android.tradefed.testtype.HostTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
+        ' --enable-parameterized-modules --exclude-module-parameters'
+        ' instant_app --exclude-module-parameters multi_abi'
+        ' --exclude-module-parameters secondary_user'
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
