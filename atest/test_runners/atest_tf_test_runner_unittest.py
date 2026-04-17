@@ -1859,6 +1859,44 @@ class DeviceDrivenTestTest(module_info_unittest_base.ModuleInfoTest):
 
     self.assertSetEqual(set(env['ATEST_HOST_JARS'].split(':')), expect_path)
 
+  @mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': ANDROID_HOST_OUT})
+  def test_host_jar_env_preserves_order(self):
+    tf_host_jar_path = os.path.join(ANDROID_HOST_OUT, 'tradefed.jar')
+    atest_host_jar_path = os.path.join(ANDROID_HOST_OUT, 'atest-tradefed.jar')
+    host_required_jar_path = os.path.join(ANDROID_HOST_OUT, 'host-required.jar')
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='hello_world_test', host_deps=['host-required']
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='tradefed', installed=[tf_host_jar_path]
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='atest-tradefed', installed=[atest_host_jar_path]
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='host-required', installed=[host_required_jar_path]
+            ),
+        ]
+    )
+    test_infos = [test_info_of('hello_world_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+    )
+
+    runner.get_test_runner_build_reqs(test_infos)
+    env = runner.generate_env_vars(dict())
+
+    jars = env['ATEST_HOST_JARS'].split(':')
+    expected_order = [
+        atest_host_jar_path,
+        tf_host_jar_path,
+        host_required_jar_path,
+    ]
+
+    self.assertEqual(jars, expected_order)
+
   def test_host_driven_device_test(self):
     mod_info = self.create_module_info(
         modules=[

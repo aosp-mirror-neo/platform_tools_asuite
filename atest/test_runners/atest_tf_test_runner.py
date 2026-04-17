@@ -742,8 +742,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       all_host_jars.extend(
           [str(module_host_jars[0])] if module_host_jars else []
       )
-
-    env_vars['ATEST_HOST_JARS'] = ':'.join(set(all_host_jars))
+    env_vars['ATEST_HOST_JARS'] = ':'.join(dict.fromkeys(all_host_jars))
     logging.debug(
         'Set env ATEST_HOST_JARS: %s.', env_vars.get('ATEST_HOST_JARS')
     )
@@ -849,16 +848,17 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
   def _get_test_runner_reqs_minimal(
       self, test_infos: List[test_info.TestInfo]
   ) -> Set[str]:
-
     build_targets = set()
-    runtime_targets = set()
+    runtime_targets = []
 
     for info in test_infos:
       test = self._create_test(info)
       build_targets.update(test.query_build_targets(self._skip_test_build))
-      runtime_targets.update(test.query_runtime_targets())
+      runtime_targets.extend(test.query_runtime_targets())
 
-    AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
+    AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = list(
+        dict.fromkeys(runtime_targets)
+    )
 
     build_targets = {t.name() for t in build_targets}
 
@@ -1693,7 +1693,7 @@ class Target:
 class Test(ABC):
   """A test that can be run."""
 
-  _DEFAULT_HARNESS_TARGETS = frozenset(
+  _DEFAULT_HARNESS_TARGETS = tuple(
       [
           Target('atest-tradefed', Variant.HOST),
           Target('atest_script_help.sh', Variant.HOST),
@@ -1704,24 +1704,23 @@ class Test(ABC):
       + [Target(t, Variant.HOST) for t in constants.GTF_TARGETS]
   )
 
-  def query_build_targets(self, skip_test_build: bool = False) -> Set[Target]:
+  def query_build_targets(self, skip_test_build: bool = False) -> List[Target]:
     """Returns the list of build targets required to run this test."""
-    build_targets = set()
-    build_targets.update(self._get_harness_build_targets())
+    build_targets = list(self._get_harness_build_targets())
     if not skip_test_build:
-      build_targets.update(self._get_test_build_targets())
-    return build_targets
+      build_targets.extend(self._get_test_build_targets())
+    return list(dict.fromkeys(build_targets))
 
   @abstractmethod
-  def query_runtime_targets(self) -> Set[Target]:
+  def query_runtime_targets(self) -> List[Target]:
     """Returns the list of targets required during runtime."""
 
   @abstractmethod
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     """Returns the list of build targets of test and its dependencies."""
 
   @abstractmethod
-  def _get_harness_build_targets(self) -> Set[Target]:
+  def _get_harness_build_targets(self) -> List[Target]:
     """Returns the list of build targets of test harness and its dependencies."""
 
   @abstractmethod
@@ -1744,8 +1743,10 @@ class DeviceTest(Test):
     self._variant = variant
     self._mainline_modules = mainline_modules
 
-  def query_runtime_targets(self) -> Set[Target]:
-    return self.query_build_targets() | _get_host_required_deps(self._info)
+  def query_runtime_targets(self) -> List[Target]:
+    runtime_targets = list(self.query_build_targets())
+    runtime_targets.extend(_get_host_required_deps(self._info))
+    return list(dict.fromkeys(runtime_targets))
 
   def requires_device(self):
     return True
@@ -1759,25 +1760,23 @@ class DeviceTest(Test):
     # update mistakenly.
     return not self._info or not module_info.ModuleInfo.is_unit_test(self._info)
 
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     module_name = self._info[constants.MODULE_INFO_ID]
-    build_targets = set([Target(module_name, self._variant)])
-    build_targets.update(_get_libs_deps(self._info, self._variant))
-    build_targets.update(
+    build_targets = [Target(module_name, self._variant)]
+    build_targets.extend(_get_libs_deps(self._info, self._variant))
+    build_targets.extend(
         Target(m, Variant.NONE) for m in self._mainline_modules
     )
-    return build_targets
+    return list(dict.fromkeys(build_targets))
 
-  def _get_harness_build_targets(self):
-    build_targets = set(Test._DEFAULT_HARNESS_TARGETS)
-    build_targets.update(
-        set([
-            Target('adb', Variant.HOST),
-            Target('aapt', Variant.HOST),
-            Target('aapt2', Variant.HOST),
-            Target('compatibility-host-util', Variant.HOST),
-        ])
-    )
+  def _get_harness_build_targets(self) -> List[Target]:
+    build_targets = list(Test._DEFAULT_HARNESS_TARGETS)
+    build_targets.extend([
+        Target('adb', Variant.HOST),
+        Target('aapt', Variant.HOST),
+        Target('aapt2', Variant.HOST),
+        Target('compatibility-host-util', Variant.HOST),
+    ])
 
     # Auto-generated Java tests use a module template that uses the Dalvik
     # test runner and requires the implementation jars. See
@@ -1787,17 +1786,19 @@ class DeviceTest(Test):
     # TODO(b/284987354): Remove these targets once the build rule adds the
     # required deps.
     if _is_dalvik_test_module(self._info):
-      build_targets.add(Target('cts-dalvik-host-test-runner', Variant.HOST))
-      build_targets.add(Target('cts-dalvik-device-test-runner', Variant.DEVICE))
+      build_targets.append(Target('cts-dalvik-host-test-runner', Variant.HOST))
+      build_targets.append(
+          Target('cts-dalvik-device-test-runner', Variant.DEVICE)
+      )
 
     if 'vts' in self._info.get(constants.MODULE_COMPATIBILITY_SUITES, []):
       # Note that we do not include `compatibility-tradefed` which is
       # already included in the VTS harness.
-      build_targets.add(Target('vts-core-tradefed-harness', Variant.HOST))
+      build_targets.append(Target('vts-core-tradefed-harness', Variant.HOST))
     else:
-      build_targets.add(Target('compatibility-tradefed', Variant.HOST))
+      build_targets.append(Target('compatibility-tradefed', Variant.HOST))
 
-    return build_targets
+    return list(dict.fromkeys(build_targets))
 
 
 class DevicelessTest(Test):
@@ -1806,21 +1807,19 @@ class DevicelessTest(Test):
     self._info = info
     self._variant = variant
 
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     module_name = self._info[constants.MODULE_INFO_ID]
-    return set([Target(module_name, self._variant)])
+    return [Target(module_name, self._variant)]
 
-  def _get_harness_build_targets(self):
-    build_targets = set(Test._DEFAULT_HARNESS_TARGETS)
-    build_targets.update(
-        set([
-            # TODO(b/277116853): Remove the adb dependency for deviceless tests.
-            Target('adb', Variant.HOST),
-        ])
-    )
-    return build_targets
+  def _get_harness_build_targets(self) -> List[Target]:
+    build_targets = list(Test._DEFAULT_HARNESS_TARGETS)
+    build_targets.extend([
+        # TODO(b/277116853): Remove the adb dependency for deviceless tests.
+        Target('adb', Variant.HOST),
+    ])
+    return list(dict.fromkeys(build_targets))
 
-  def query_runtime_targets(self) -> Set[Target]:
+  def query_runtime_targets(self) -> List[Target]:
     return self.query_build_targets()
 
   def requires_device(self):
@@ -1830,28 +1829,26 @@ class DevicelessTest(Test):
     return False
 
 
-def _get_libs_deps(info: Dict[str, Any], variant: Variant) -> Set[Target]:
+def _get_libs_deps(info: Dict[str, Any], variant: Variant) -> List[Target]:
 
   # We only need the runtime dependencies with host variant since TradeFed
   # won't push any runtime dependencies to the test device and the runtime
   # dependencies with device variant should already exist on the test device.
   if variant != Variant.HOST:
-    return set()
+    return []
 
-  deps = set()
-  deps.update([Target(m, variant) for m in info.get(constants.MODULE_LIBS, [])])
+  deps = [Target(m, variant) for m in info.get(constants.MODULE_LIBS, [])]
 
-  return deps
+  return list(dict.fromkeys(deps))
 
 
-def _get_host_required_deps(info: Dict[str, Any]) -> Set[Target]:
+def _get_host_required_deps(info: Dict[str, Any]) -> List[Target]:
 
-  deps = set()
-  deps.update(
+  deps = [
       Target(m, Variant.HOST) for m in info.get(constants.MODULE_HOST_DEPS, [])
-  )
+  ]
 
-  return deps
+  return list(dict.fromkeys(deps))
 
 
 def _is_dalvik_test_module(info: Dict[str, Any]) -> bool:
