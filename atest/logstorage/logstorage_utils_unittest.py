@@ -94,12 +94,26 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
   @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
   @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
-  def test_is_background_upload_enabled(self):
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled')
+  def test_is_background_upload_enabled(self, mock_is_enabled):
+    mock_is_enabled.return_value = True
     res = logstorage_utils.is_background_upload_enabled(
         self._get_unspecified_upload_args()
     )
 
     self.assertTrue(res)
+
+  @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
+  @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
+  @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled')
+  def test_is_background_upload_enabled_feature_disabled_returns_False(self, mock_is_enabled):
+    mock_is_enabled.return_value = False
+    res = logstorage_utils.is_background_upload_enabled(
+        self._get_unspecified_upload_args()
+    )
+
+    self.assertFalse(res)
 
   def _get_unspecified_upload_args(self):
     """Returns arg dict with no upload flag."""
