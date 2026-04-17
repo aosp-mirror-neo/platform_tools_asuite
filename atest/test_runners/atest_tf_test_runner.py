@@ -80,6 +80,8 @@ EXEC_DEPENDENCIES = ('adb', 'fastboot')
 
 LOG_FOLDER_NAME = 'log'
 
+_SUBPROCESS_OUTPUT_TRADEFED_FILE = 'subprocess_output_tradefed.txt'
+
 _INTEGRATION_FINDERS = frozenset(['', 'INTEGRATION', 'INTEGRATION_FILE_PATH'])
 
 # AAPT binary name
@@ -495,7 +497,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           ),
           kwargs={
               'log_file_path': os.path.join(
-                  self.results_dir, 'subprocess_output_tradefed.txt'
+                  self.results_dir, _SUBPROCESS_OUTPUT_TRADEFED_FILE
               )
           },
       ).start()
@@ -510,6 +512,23 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     finally:
       server.close()
     ret_code |= self.wait_for_subprocess(subproc)
+
+    if ret_code and is_rolling_output:
+      log_file_path = os.path.join(
+          self.results_dir, _SUBPROCESS_OUTPUT_TRADEFED_FILE
+      )
+      if os.path.exists(log_file_path):
+        atest_utils.colorful_print(
+            '\nTradeFed subprocess execution failed. Raw output before the'
+            ' TradeFed subprocess exited abnormally:',
+            constants.RED,
+        )
+        try:
+          with open(log_file_path, 'r', encoding='utf-8') as f:
+            print(f.read())
+        except IOError as e:
+          logging.debug('Failed to read log file %s: %s', log_file_path, e)
+
     return ret_code
 
   # pylint: disable=too-many-branches
