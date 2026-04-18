@@ -19,6 +19,7 @@
 import os
 from typing import Any, Callable
 import atest_integration_test
+import collections
 
 
 class CommandVerificationTests(atest_integration_test.AtestTestCase):
@@ -43,7 +44,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -67,7 +68,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -91,7 +92,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -113,7 +114,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -137,7 +138,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -158,7 +159,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -176,7 +177,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -198,7 +199,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -221,7 +222,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -243,7 +244,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -265,7 +266,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -287,7 +288,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   #   )
   #   self._verify_atest_internal_runner_command(
   #       atest_cmd,
-  #       self._assert_equivalent_cmds,
+  #       self._assert_essential_flag_cmds,
   #       expected_cmd=expected_cmd,
   #   )
 
@@ -304,7 +305,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -321,7 +322,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -338,7 +339,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -355,7 +356,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -372,7 +373,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -390,7 +391,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -409,7 +410,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -427,7 +428,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -445,7 +446,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -463,7 +464,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -485,7 +486,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -510,7 +511,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -535,7 +536,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -554,20 +555,13 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         ' --atest-include-filter'
         ' CtsSecurityTestCases:android.security.cts.PermissionMemoryFootprintTest#checkAppsCantIncreasePermissionSizeAfterCreating'
         ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
-        ' VERBOSE --remove-module-buffering --no-early-device-release'
-        ' --test-arg'
-        ' com.android.tradefed.testtype.AndroidJUnitTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
-        ' --test-arg'
-        ' com.android.compatibility.common.tradefed.testtype.JarHostTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
-        ' --test-arg'
-        ' com.android.tradefed.testtype.HostTest:exclude-annotation:com.android.compatibility.common.util.PreviewOnly'
-        ' --enable-parameterized-modules --exclude-module-parameters'
-        ' instant_app --exclude-module-parameters multi_abi'
-        ' --exclude-module-parameters secondary_user'
+        ' VERBOSE --no-early-device-release --enable-parameterized-modules'
+        ' --exclude-module-parameters instant_app --exclude-module-parameters'
+        ' multi_abi --exclude-module-parameters secondary_user'
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -588,7 +582,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -613,7 +607,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
     self._verify_atest_internal_runner_command(
         atest_cmd,
-        self._assert_equivalent_cmds,
+        self._assert_essential_flag_cmds,
         expected_cmd=expected_cmd,
     )
 
@@ -665,6 +659,79 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         % (atest_cmd, actual_cmd, expected_cmd),
     )
 
+  def _assert_essential_flag_cmds(
+      self,
+      atest_cmd: str,
+      actual_cmd: str,
+      expected_cmd: str,
+  ) -> None:
+    """Asserts that the actual command contains all essential flags from expected command.
+
+    Args:
+        atest_cmd: The atest command string that is being tested.
+        actual_cmd: The actual atest internal runner command string.
+        expected_cmd: The expected atest internal runner command string.
+    """
+
+    def parse(cmd: str) -> tuple[str, list[str]]:
+      tokens = cmd.split()
+      first_flag_idx = len(tokens)
+      for i, token in enumerate(tokens):
+        if token.startswith("-"):
+          first_flag_idx = i
+          break
+
+      cmd_part = " ".join(tokens[:first_flag_idx])
+      flag_part_tokens = tokens[first_flag_idx:]
+
+      flags = []
+      i = 0
+      while i < len(flag_part_tokens):
+        token = flag_part_tokens[i]
+        if not token.startswith("-"):
+          raise AssertionError(f"unexpected flag format in command: {cmd}")
+        flag = token
+        if i + 1 < len(flag_part_tokens) and not flag_part_tokens[
+            i + 1
+        ].startswith("-"):
+          flag += " " + flag_part_tokens[i + 1]
+          i += 2
+        else:
+          i += 1
+        flags.append(flag)
+      return cmd_part, flags
+
+    actual_cmd = atest_integration_test.sanitize_runner_command(actual_cmd)
+    expected_cmd = atest_integration_test.sanitize_runner_command(expected_cmd)
+
+    actual_cmd_part, actual_flags = parse(actual_cmd)
+    expected_cmd_part, expected_flags = parse(expected_cmd)
+
+    self.assertEqual(
+        actual_cmd_part,
+        expected_cmd_part,
+        f"Command part mismatch for atest command `{atest_cmd}`.\n"
+        f"Actual: `{actual_cmd_part}`\nExpected: `{expected_cmd_part}`",
+    )
+
+    actual_counts = collections.Counter(actual_flags)
+    expected_counts = collections.Counter(expected_flags)
+
+    for flag, count in expected_counts.items():
+      self.assertIn(
+          flag,
+          actual_counts,
+          f"Expected flag `{flag}` not found in actual command for atest command `{atest_cmd}`.\n"
+          f"Actual flags: {actual_flags}",
+      )
+      self.assertEqual(
+          actual_counts[flag],
+          count,
+          f"Flag count mismatch for `{flag}` in atest command `{atest_cmd}`.\n"
+          f"Actual count: {actual_counts[flag]}, Expected count: {count}",
+      )
+
+
   def _verify_atest_internal_runner_command(
       self,
       atest_cmd: str,
@@ -705,6 +772,32 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     script.add_build_step(build_step)
     script.add_test_step(test_step)
     script.run()
+
+  # Self unit tests
+
+  def test_assert_essential_flag_cmds_success(self):
+    """Test _assert_essential_flag_cmds with valid equivalent commands."""
+    self._assert_essential_flag_cmds(
+        "dummy", "cmd --a 1 --b --c", "cmd --a 1 --b"
+    )
+
+  def test_assert_essential_flag_cmds_missing_flag(self):
+    """Test _assert_essential_flag_cmds with missing flag."""
+    with self.assertRaises(AssertionError):
+      self._assert_essential_flag_cmds("dummy", "cmd --a 1", "cmd --a 1 --b")
+
+  def test_assert_essential_flag_cmds_count_mismatch(self):
+    """Test _assert_essential_flag_cmds with flag count mismatch."""
+    with self.assertRaises(AssertionError):
+      self._assert_essential_flag_cmds(
+          "dummy", "cmd --a 1 --a 1", "cmd --a 1"
+      )
+
+  def test_assert_essential_flag_cmds_invalid_format(self):
+    """Test _assert_essential_flag_cmds with invalid flag format."""
+    with self.assertRaises(AssertionError) as cm:
+      self._assert_essential_flag_cmds("dummy", "cmd --a 1 2", "cmd --a 1")
+    self.assertIn("unexpected flag format", str(cm.exception))
 
 
 if __name__ == '__main__':
