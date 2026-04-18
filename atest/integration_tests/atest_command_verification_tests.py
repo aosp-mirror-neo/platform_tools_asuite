@@ -16,10 +16,10 @@
 
 """A collection of integration test cases for atest."""
 
+import collections
 import os
 from typing import Any, Callable
 import atest_integration_test
-import collections
 
 
 class CommandVerificationTests(atest_integration_test.AtestTestCase):
@@ -216,7 +216,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         ' test=atest --template:map log_saver=template/log/atest_log_saver'
         ' --no-enable-granular-attempts --include-filter'
         ' VtsHalCameraProviderV2_4TargetTest --atest-include-filter'
-        ' VtsHalCameraProviderV2_4TargetTest:PerInstance/CameraHidlTest#configureInjectionStreamsAvailableOutputs/0_internal_0'
+        ' VtsHalCameraProviderV2_4TargetTest:PerInstance/CameraHidlTest.configureInjectionStreamsAvailableOutputs/0_internal_0'
         ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
         ' VERBOSE --no-early-device-release'
     )
@@ -503,7 +503,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         ' test=atest --template:map log_saver=template/log/atest_log_saver'
         ' --no-enable-granular-attempts --module CtsSecurityTestCases'
         ' --atest-include-filter'
-        ' CtsSecurityTestCases:android.security.cts.ActivityManagerTest#testActivityManager_registerUidChangeObserver_allPermission'
+        ' CtsSecurityTestCases:android.security.cts.ActivityManagerTest#testActivityManager_registerUidChangeObserver_allPermission*'
         ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
         ' VERBOSE --no-early-device-release --enable-parameterized-modules'
         ' --exclude-module-parameters instant_app --exclude-module-parameters'
@@ -528,7 +528,7 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
         ' test=atest --template:map log_saver=template/log/atest_log_saver'
         ' --no-enable-granular-attempts --module CtsSecurityTestCases'
         ' --atest-include-filter'
-        ' CtsSecurityTestCases:android.security.cts.ActivityManagerTest#testActivityManager_registerUidChangeObserver_allPermission'
+        ' CtsSecurityTestCases:android.security.cts.ActivityManagerTest#testActivityManager_registerUidChangeObserver_allPermission*'
         ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
         ' VERBOSE --no-early-device-release --enable-parameterized-modules'
         ' --exclude-module-parameters instant_app --exclude-module-parameters'
@@ -677,24 +677,24 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
       tokens = cmd.split()
       first_flag_idx = len(tokens)
       for i, token in enumerate(tokens):
-        if token.startswith("-"):
+        if token.startswith('-'):
           first_flag_idx = i
           break
 
-      cmd_part = " ".join(tokens[:first_flag_idx])
+      cmd_part = ' '.join(tokens[:first_flag_idx])
       flag_part_tokens = tokens[first_flag_idx:]
 
       flags = []
       i = 0
       while i < len(flag_part_tokens):
         token = flag_part_tokens[i]
-        if not token.startswith("-"):
-          raise AssertionError(f"unexpected flag format in command: {cmd}")
+        if not token.startswith('-'):
+          raise AssertionError(f'unexpected flag format in command: {cmd}')
         flag = token
         if i + 1 < len(flag_part_tokens) and not flag_part_tokens[
             i + 1
-        ].startswith("-"):
-          flag += " " + flag_part_tokens[i + 1]
+        ].startswith('-'):
+          flag += ' ' + flag_part_tokens[i + 1]
           i += 2
         else:
           i += 1
@@ -710,8 +710,8 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     self.assertEqual(
         actual_cmd_part,
         expected_cmd_part,
-        f"Command part mismatch for atest command `{atest_cmd}`.\n"
-        f"Actual: `{actual_cmd_part}`\nExpected: `{expected_cmd_part}`",
+        f'Command part mismatch for atest command `{atest_cmd}`.\n'
+        f'Actual: `{actual_cmd_part}`\nExpected: `{expected_cmd_part}`',
     )
 
     actual_counts = collections.Counter(actual_flags)
@@ -721,16 +721,15 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
       self.assertIn(
           flag,
           actual_counts,
-          f"Expected flag `{flag}` not found in actual command for atest command `{atest_cmd}`.\n"
-          f"Actual flags: {actual_flags}",
+          f'Expected flag `{flag}` not found in actual command for atest'
+          f' command `{atest_cmd}`.\nActual flags: {actual_flags}',
       )
       self.assertEqual(
           actual_counts[flag],
           count,
-          f"Flag count mismatch for `{flag}` in atest command `{atest_cmd}`.\n"
-          f"Actual count: {actual_counts[flag]}, Expected count: {count}",
+          f'Flag count mismatch for `{flag}` in atest command `{atest_cmd}`.\n'
+          f'Actual count: {actual_counts[flag]}, Expected count: {count}',
       )
-
 
   def _verify_atest_internal_runner_command(
       self,
@@ -778,26 +777,24 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
   def test_assert_essential_flag_cmds_success(self):
     """Test _assert_essential_flag_cmds with valid equivalent commands."""
     self._assert_essential_flag_cmds(
-        "dummy", "cmd --a 1 --b --c", "cmd --a 1 --b"
+        'dummy', 'cmd --a 1 --b --c', 'cmd --a 1 --b'
     )
 
   def test_assert_essential_flag_cmds_missing_flag(self):
     """Test _assert_essential_flag_cmds with missing flag."""
     with self.assertRaises(AssertionError):
-      self._assert_essential_flag_cmds("dummy", "cmd --a 1", "cmd --a 1 --b")
+      self._assert_essential_flag_cmds('dummy', 'cmd --a 1', 'cmd --a 1 --b')
 
   def test_assert_essential_flag_cmds_count_mismatch(self):
     """Test _assert_essential_flag_cmds with flag count mismatch."""
     with self.assertRaises(AssertionError):
-      self._assert_essential_flag_cmds(
-          "dummy", "cmd --a 1 --a 1", "cmd --a 1"
-      )
+      self._assert_essential_flag_cmds('dummy', 'cmd --a 1 --a 1', 'cmd --a 1')
 
   def test_assert_essential_flag_cmds_invalid_format(self):
     """Test _assert_essential_flag_cmds with invalid flag format."""
     with self.assertRaises(AssertionError) as cm:
-      self._assert_essential_flag_cmds("dummy", "cmd --a 1 2", "cmd --a 1")
-    self.assertIn("unexpected flag format", str(cm.exception))
+      self._assert_essential_flag_cmds('dummy', 'cmd --a 1 2', 'cmd --a 1')
+    self.assertIn('unexpected flag format', str(cm.exception))
 
 
 if __name__ == '__main__':
