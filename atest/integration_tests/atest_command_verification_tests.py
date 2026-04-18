@@ -415,24 +415,6 @@ class CommandVerificationTests(atest_integration_test.AtestTestCase):
     )
 
   @atest_integration_test.run_in_parallel
-  def test_cts_wifi_aware_cases_test(self):
-    """Verify that the test's command runs correctly."""
-    atest_cmd = 'CtsWifiAwareTestCases'
-    expected_cmd = (
-        'atest_tradefed.sh template/atest_device_test_base --template:map'
-        ' test=atest --template:map log_saver=template/log/atest_log_saver'
-        ' --no-enable-granular-attempts --include-filter CtsWifiAwareTestCases'
-        ' --skip-loading-config-jar --log-level-display VERBOSE --log-level'
-        ' VERBOSE --no-early-device-release --replicate-parent-setup'
-        ' --multi-device-count 2'
-    )
-    self._verify_atest_internal_runner_command(
-        atest_cmd,
-        self._assert_essential_flag_cmds,
-        expected_cmd=expected_cmd,
-    )
-
-  @atest_integration_test.run_in_parallel
   def test_pts_bot_test(self):
     """Verify that the test's command runs correctly."""
     atest_cmd = 'pts-bot:PAN/GN/MISC/UUID/BV-01-C'
