@@ -14,7 +14,6 @@
 
 """ATest execution info generator."""
 
-
 from __future__ import print_function
 
 import argparse
@@ -110,9 +109,15 @@ def create_symlink_to_result(test_result_dir, symlink_name) -> str:
       the path of the symlink that was created.
   """
   symlink = os.path.join(constants.ATEST_RESULT_ROOT, symlink_name)
-  if os.path.exists(symlink) or os.path.islink(symlink):
-    os.remove(symlink)
-  os.symlink(test_result_dir, symlink)
+  tmp_symlink = os.path.join(
+      constants.ATEST_RESULT_ROOT, f'{symlink_name}.tmp.{os.getpid()}'
+  )
+  os.symlink(test_result_dir, tmp_symlink)
+  try:
+    os.rename(tmp_symlink, symlink)
+  except OSError:
+    os.remove(tmp_symlink)
+    raise
   return symlink
 
 
