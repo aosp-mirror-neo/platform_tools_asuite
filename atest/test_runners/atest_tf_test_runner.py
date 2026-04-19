@@ -350,6 +350,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     # Set google service key if it's available or found before
     # running tests.
     self._try_set_gts_authentication_key()
+
+    if self._minimal_build:
+      _, runtime_targets = self._get_test_runner_reqs_minimal(test_infos)
+      AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
     result = 0
     upload_start = time.time()
     invocation_properties = {'atest_run_id': metrics.get_run_id()}
@@ -818,7 +822,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         Set of build targets.
     """
     if self._use_minimal_build(test_infos):
-      return self._get_test_runner_reqs_minimal(test_infos)
+      build_targets, _ = self._get_test_runner_reqs_minimal(test_infos)
+      return build_targets
 
     return self._get_test_runner_build_reqs_maximal(test_infos)
 
@@ -847,7 +852,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
   def _get_test_runner_reqs_minimal(
       self, test_infos: List[test_info.TestInfo]
-  ) -> Set[str]:
+  ) -> Tuple[Set[str], List[Target]]:
     build_targets = set()
     runtime_targets = []
 
@@ -856,13 +861,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       build_targets.update(test.query_build_targets(self._skip_test_build))
       runtime_targets.extend(test.query_runtime_targets())
 
-    AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = list(
-        dict.fromkeys(runtime_targets)
-    )
-
     build_targets = {t.name() for t in build_targets}
+    runtime_targets = list(dict.fromkeys(runtime_targets))
 
-    return build_targets
+    return build_targets, runtime_targets
 
   def _create_test(self, t_info: test_info.TestInfo) -> Test:
 

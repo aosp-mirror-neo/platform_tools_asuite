@@ -1855,6 +1855,8 @@ class DeviceDrivenTestTest(module_info_unittest_base.ModuleInfoTest):
     }
 
     runner.get_test_runner_build_reqs(test_infos)
+    _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+    atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
     env = runner.generate_env_vars(dict())
 
     self.assertSetEqual(set(env['ATEST_HOST_JARS'].split(':')), expect_path)
@@ -1886,6 +1888,8 @@ class DeviceDrivenTestTest(module_info_unittest_base.ModuleInfoTest):
     )
 
     runner.get_test_runner_build_reqs(test_infos)
+    _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+    atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
     env = runner.generate_env_vars(dict())
 
     jars = env['ATEST_HOST_JARS'].split(':')
