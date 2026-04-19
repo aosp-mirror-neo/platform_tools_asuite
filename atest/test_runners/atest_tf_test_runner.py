@@ -1851,6 +1851,7 @@ def _get_host_required_deps(info: Dict[str, Any]) -> List[Target]:
 
 
 def _is_dalvik_test_module(info: Dict[str, Any]) -> bool:
-  return 'JAVA_LIBRARIES' in info.get(
-      constants.MODULE_CLASS, []
-  ) and True in info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
+  return 'JAVA_LIBRARIES' in info.get(constants.MODULE_CLASS, []) and any(
+      i in info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
+      for i in (True, 'true')
+  )
