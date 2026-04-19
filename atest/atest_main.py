@@ -1294,9 +1294,17 @@ class _AtestMain:
       unknown_targets = atest_utils.detect_unknown_targets()
 
       if unknown_targets:
-        atest_utils.print_and_log_warning(
-            f'Detected unknown build targets: {unknown_targets}. '
-            'Attempting to recover by deleting stale jars.'
+        print()
+        atest_utils.print_and_log_info(
+            atest_utils.mark_green(
+                f'Detected unknown build targets: {unknown_targets}. '
+                'Attempting to recover by deleting stale jars.'
+            )
+        )
+        print()
+        metrics.LocalDetectEvent(
+            detect_type=DetectType.AUTO_REMOVE_STALE_JARS,
+            result=len(unknown_targets),
         )
         host_out = os.environ.get(constants.ANDROID_HOST_OUT)
         if host_out:

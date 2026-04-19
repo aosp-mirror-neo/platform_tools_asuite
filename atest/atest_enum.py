@@ -30,6 +30,7 @@ class ModuleInfoAutoRebuildTriggerStat(IntEnum):
 @unique
 class EarlyDeviceCheckCacheStat(IntEnum):
   """Enum for early device check cache stat."""
+
   TEST_INFO_CACHE_HIT = 1
   MODULE_INFO_CACHE_HIT = 2
   CACHE_MISS = 3
@@ -159,7 +160,9 @@ class DetectType(IntEnum):
   MODULE_INFO_AUTO_REBUILD_TRIGGER_STAT = 74
   # The stat of early device check.
   EARLY_DEVICE_CHECK_CACHE_STAT = 75
-  # Next expansion: 76
+  # Auto remove stale jars and attempt to fix unknown targets.
+  AUTO_REMOVE_STALE_JARS = 76
+  # Next expansion: 77
 
 
 @unique
