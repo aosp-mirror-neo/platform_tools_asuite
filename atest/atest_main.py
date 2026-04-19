@@ -649,47 +649,52 @@ def setup_metrics_tool_name(no_metrics: bool = False):
     )
 
 
-def _is_target_changed() -> bool:
-  """Check if the lunch target has changed since last run."""
+def _get_last_launch_target() -> tuple[str, bool, bool]:
+  """Check if the lunch target has changed and return details.
+
+  Returns:
+      tuple of (last_launch_target, is_known_changed, is_known_unchanged)
+  """
   if (
       'TARGET_PRODUCT' not in os.environ
       or 'TARGET_BUILD_VARIANT' not in os.environ
   ):
-    return False
-  current_target = (
+    return '', False, False
+  current_launch_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
   )
   cache_root = atest_utils.get_cache_root()
   if not cache_root:
     logging.debug('Cache root is not available. Skipping target check.')
-    return False
+    return '', False, False
   target_file = os.path.join(cache_root, 'last_launch_target.txt')
   if not os.path.exists(target_file):
     logging.debug('Target file does not exist. Treating as not changed.')
-    return False
+    return '', False, False
   try:
-    last_target = pathlib.Path(target_file).read_text().strip()
-    if last_target != current_target:
+    last_launch_target = pathlib.Path(target_file).read_text().strip()
+    if last_launch_target != current_launch_target:
       logging.debug(
           'Target changed from %s to %s',
-          last_target,
-          current_target,
+          last_launch_target,
+          current_launch_target,
       )
-      return True
+      return last_launch_target, True, False
+    return last_launch_target, False, True
   except IOError as e:
     logging.debug('Failed to read target file: %s', e)
-    return False
-  return False
+    return '', False, False
+  return '', False, False
 
 
-def _save_target_info():
+def _save_launch_target_info():
   """Save the current lunch target info."""
   if (
       'TARGET_PRODUCT' not in os.environ
       or 'TARGET_BUILD_VARIANT' not in os.environ
   ):
     return
-  current_target = (
+  current_launch_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
   )
   cache_root = atest_utils.get_cache_root()
@@ -699,8 +704,8 @@ def _save_target_info():
   os.makedirs(cache_root, exist_ok=True)
   target_file = os.path.join(cache_root, 'last_launch_target.txt')
   try:
-    pathlib.Path(target_file).write_text(current_target)
-    logging.debug('Saved target info: %s', current_target)
+    pathlib.Path(target_file).write_text(current_launch_target)
+    logging.debug('Saved target info: %s', current_launch_target)
   except IOError as e:
     logging.debug('Failed to save target file: %s', e)
 
@@ -1010,9 +1015,6 @@ class _AtestMain:
       return False
     if self._args.rebuild_module_info:
       return True
-    if _is_target_changed():
-      logging.debug('Found lunch target was changed.')
-      return True
     logging.debug('Examinating the consistency of build files...')
     build_files_changed = not atest_utils.build_files_integrity_is_ok()
     if build_files_changed:
@@ -1023,8 +1025,15 @@ class _AtestMain:
     self._is_out_clean_before_module_info_build = not os.path.exists(
         os.environ.get(constants.ANDROID_PRODUCT_OUT, '')
     )
+    (
+        last_launch_target,
+        is_launch_target_known_changed,
+        is_launch_target_known_unchanged,
+    ) = _get_last_launch_target()
     self._module_info_rebuild_required = (
-        force_build or self._need_rebuild_module_info()
+        force_build
+        or is_launch_target_known_changed
+        or self._need_rebuild_module_info()
     )
     logging.debug(
         'need_rebuild_module_info returned %s',
@@ -1036,7 +1045,8 @@ class _AtestMain:
         sqlite_module_cache=self._args.sqlite_module_cache,
     )
     logging.debug('Obtained module info object: %s', self._mod_info)
-    _save_target_info()
+    if not is_launch_target_known_unchanged:
+      _save_launch_target_info()
 
   def _get_test_infos(
       self, indexing_thread: threading.Thread, force_build: bool = False
@@ -1588,7 +1598,9 @@ class _AtestMain:
       if error_code is not None:
         return error_code
 
-      is_b_specified = self._args.steps and constants.BUILD_STEP in self._args.steps
+      is_b_specified = (
+          self._args.steps and constants.BUILD_STEP in self._args.steps
+      )
       if self._args.experimental_fast_run and not is_b_specified:
         self._steps.build = False
 
@@ -1599,40 +1611,46 @@ class _AtestMain:
 
       if self._args.experimental_fast_run:
         _, not_supported_test_infos = (
-            instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(self._test_infos)
+            instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
+                self._test_infos
+            )
         )
         if not_supported_test_infos:
           atest_utils.print_and_log_error(
-              "There are some tests do not support fast run mode: "
+              'There are some tests do not support fast run mode: '
               f"{', '.join([t_info.test_name for t_info in not_supported_test_infos])}"
           )
           return ExitCode.FAST_RUN_NOT_SUPPORTED
         atest_utils.colorful_print(
-            "Running tests in fast mode is still experimental. This might not behave in the "
-            "expected way when requiring some additional device setups outside the instrumentation "
-            "APK or when tests are supposed to run with multiple users.",
-            constants.YELLOW
+            'Running tests in fast mode is still experimental. This might not'
+            ' behave in the expected way when requiring some additional device'
+            ' setups outside the instrumentation APK or when tests are supposed'
+            ' to run with multiple users.',
+            constants.YELLOW,
         )
         if not is_b_specified:
           atest_utils.colorful_print(
-              "If you need to rebuild the test, please run --experimental-fast-run -b.",
-              constants.CYAN
+              'If you need to rebuild the test, please run'
+              ' --experimental-fast-run -b.',
+              constants.CYAN,
           )
         return self._run_fast_instrumentation_tests()
       else:
         if rollout_control.fast_run_banner_display.is_enabled():
           if self._test_infos:
             supported_test_infos, not_supported_test_infos = (
-                instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(self._test_infos)
+                instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
+                    self._test_infos
+                )
             )
             if supported_test_infos and not not_supported_test_infos:
               self._banner_printer.register(
-                'We detected that the instrumentation tests '
-                f'({", ".join([t_info.test_name for t_info in supported_test_infos])}) support '
-                'fast run mode. If you would like to try fast run mode, please add '
-                '`--experimental-fast-run` flag to the command when running these tests.'
-                '\n'
-            )
+                  'We detected that the instrumentation tests'
+                  f' ({", ".join([t_info.test_name for t_info in supported_test_infos])})'
+                  ' support fast run mode. If you would like to try fast run'
+                  ' mode, please add `--experimental-fast-run` flag to the'
+                  ' command when running these tests.\n'
+              )
 
       acloud_status = self._check_acloud_status()
       if acloud_status:

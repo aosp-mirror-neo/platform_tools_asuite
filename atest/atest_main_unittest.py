@@ -473,20 +473,42 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_execute.assert_called_once_with(['test_info1'])
     self.assertEqual(exit_code, 0)
 
-  @mock.patch('atest.instrumentation_test_fast_run.partition_test_infos_by_fast_run_support')
-  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.partition_test_infos_by_fast_run_support'
+  )
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'
+  )
   @mock.patch.object(atest_main._AtestMain, '_run_fast_instrumentation_tests')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=False
+  )
   def test_run_all_steps_experimental_fast_run_supported(
-      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
-      _mock_send_start, _mock_update_build, _mock_check_envs,
-      _mock_load_test_info, mock_run_fast, mock_is_supported, mock_partition
+      self,
+      _mock_early_check,
+      _mock_start_acloud,
+      _mock_handle_special,
+      _mock_send_start,
+      _mock_update_build,
+      _mock_check_envs,
+      _mock_load_test_info,
+      mock_run_fast,
+      mock_is_supported,
+      mock_partition,
   ):
     """Test _run_all_steps with experimental_fast_run enabled and supported tests."""
     mock_is_supported.return_value = True
@@ -503,20 +525,40 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_run_fast.assert_called_once()
     self.assertEqual(exit_code, 0)
 
-  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'
+  )
   @mock.patch.object(atest_main._AtestMain, '_run_fast_instrumentation_tests')
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=False
+  )
   @mock.patch('logging.error')
   def test_run_all_steps_experimental_fast_run_not_supported(
-      self, mock_log_error, _mock_early_check, _mock_start_acloud, _mock_handle_special,
-      _mock_send_start, _mock_update_build, _mock_check_envs,
-      _mock_load_test_info, mock_run_fast, mock_is_supported
+      self,
+      mock_log_error,
+      _mock_early_check,
+      _mock_start_acloud,
+      _mock_handle_special,
+      _mock_send_start,
+      _mock_update_build,
+      _mock_check_envs,
+      _mock_load_test_info,
+      mock_run_fast,
+      mock_is_supported,
   ):
     """Test _run_all_steps with experimental_fast_run enabled and unsupported tests."""
     mock_is_supported.return_value = False
@@ -532,19 +574,40 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_log_error.assert_called_once()
     self.assertEqual(exit_code, ExitCode.FAST_RUN_NOT_SUPPORTED)
 
-  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
-  @mock.patch.object(rollout_control.fast_run_banner_display, 'is_enabled', return_value=True)
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'
+  )
+  @mock.patch.object(
+      rollout_control.fast_run_banner_display, 'is_enabled', return_value=True
+  )
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=False
+  )
   def test_run_all_steps_banner_displayed(
-      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
-      _mock_send_start, _mock_update_build, _mock_check_envs,
-      _mock_load_test_info, _mock_banner_enabled, mock_is_supported
+      self,
+      _mock_early_check,
+      _mock_start_acloud,
+      _mock_handle_special,
+      _mock_send_start,
+      _mock_update_build,
+      _mock_check_envs,
+      _mock_load_test_info,
+      _mock_banner_enabled,
+      mock_is_supported,
   ):
     """Test _run_all_steps with banner displayed."""
     mock_is_supported.return_value = True
@@ -562,19 +625,40 @@ class AtestMainUnitTests(unittest.TestCase):
     atest._banner_printer.register.assert_called_once()
     mock_is_supported.assert_called_once()
 
-  @mock.patch('atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported')
-  @mock.patch.object(rollout_control.fast_run_banner_display, 'is_enabled', return_value=False)
-  @mock.patch.object(atest_main._AtestMain, '_load_test_info_and_execution_plan', return_value=None)
-  @mock.patch.object(atest_main._AtestMain, '_check_envs_and_args', return_value=None)
+  @mock.patch(
+      'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'
+  )
+  @mock.patch.object(
+      rollout_control.fast_run_banner_display, 'is_enabled', return_value=False
+  )
+  @mock.patch.object(
+      atest_main._AtestMain,
+      '_load_test_info_and_execution_plan',
+      return_value=None,
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_envs_and_args', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_build_env')
   @mock.patch.object(atest_main._AtestMain, '_send_start_event')
-  @mock.patch.object(atest_main._AtestMain, '_handle_special_commands', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_handle_special_commands', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_start_acloud_if_requested')
-  @mock.patch.object(rollout_control.early_device_check, 'is_enabled', return_value=False)
+  @mock.patch.object(
+      rollout_control.early_device_check, 'is_enabled', return_value=False
+  )
   def test_run_all_steps_banner_not_displayed(
-      self, _mock_early_check, _mock_start_acloud, _mock_handle_special,
-      _mock_send_start, _mock_update_build, _mock_check_envs,
-      _mock_load_test_info, _mock_banner_enabled, mock_is_supported
+      self,
+      _mock_early_check,
+      _mock_start_acloud,
+      _mock_handle_special,
+      _mock_send_start,
+      _mock_update_build,
+      _mock_check_envs,
+      _mock_load_test_info,
+      _mock_banner_enabled,
+      mock_is_supported,
   ):
     """Test _run_all_steps with banner not displayed."""
     mock_is_supported.return_value = True
@@ -1327,44 +1411,59 @@ class AtestMainUnitTests(unittest.TestCase):
 
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
-  def test_is_target_changed_no_cache_root(
+  def test_get_last_launch_target_no_cache_root(
       self, _mock_getenv, mock_get_cache_root
   ):
-    """Test _is_target_changed when cache root is missing."""
+    """Test _get_last_launch_target when cache root is missing."""
     mock_get_cache_root.return_value = ''
 
-    self.assertFalse(atest_main._is_target_changed())
+    last_launch_target, changed, unchanged = (
+        atest_main._get_last_launch_target()
+    )
+    self.assertFalse(changed)
+    self.assertFalse(unchanged)
+    self.assertEqual(last_launch_target, '')
 
   @mock.patch('atest.atest_utils.get_cache_root')
-  def test_is_target_changed_missing_env(self, mock_get_cache_root):
-    """Test _is_target_changed when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
+  def test_get_last_launch_target_missing_env(self, mock_get_cache_root):
+    """Test _get_last_launch_target when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
     mock_get_cache_root.return_value = '/tmp/cache'
     with mock.patch.dict('os.environ', {}, clear=True):
-      self.assertFalse(atest_main._is_target_changed())
+      last_launch_target, changed, unchanged = (
+          atest_main._get_last_launch_target()
+      )
+      self.assertFalse(changed)
+      self.assertFalse(unchanged)
+      self.assertEqual(last_launch_target, '')
 
   @mock.patch('os.path.exists')
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
-  def test_is_target_changed_file_not_exists(
+  def test_get_last_launch_target_file_not_exists(
       self, mock_getenv, mock_get_cache_root, mock_exists
   ):
-    """Test _is_target_changed when target file does not exist."""
+    """Test _get_last_launch_target when target file does not exist."""
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
     )
     mock_exists.return_value = False
 
-    self.assertFalse(atest_main._is_target_changed())
+    last_launch_target, changed, unchanged = (
+        atest_main._get_last_launch_target()
+    )
+    self.assertFalse(changed)
+    self.assertFalse(unchanged)
+    self.assertEqual(last_launch_target, '')
 
   @mock.patch('pathlib.Path.read_text')
   @mock.patch('os.path.exists')
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
-  def test_is_target_changed_matches(
+  def test_get_last_launch_target_matches(
       self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
   ):
-    """Test _is_target_changed when target matches."""
+    """Test _get_last_launch_target when target matches."""
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
@@ -1372,16 +1471,21 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_exists.return_value = True
     mock_read_text.return_value = 'target-variant'
 
-    self.assertFalse(atest_main._is_target_changed())
+    last_launch_target, changed, unchanged = (
+        atest_main._get_last_launch_target()
+    )
+    self.assertFalse(changed)
+    self.assertTrue(unchanged)
+    self.assertEqual(last_launch_target, 'target-variant')
 
   @mock.patch('pathlib.Path.read_text')
   @mock.patch('os.path.exists')
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
-  def test_is_target_changed_does_not_match(
+  def test_get_last_launch_target_does_not_match(
       self, mock_getenv, mock_get_cache_root, mock_exists, mock_read_text
   ):
-    """Test _is_target_changed when target does not match."""
+    """Test _get_last_launch_target when target does not match."""
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
@@ -1389,41 +1493,46 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_exists.return_value = True
     mock_read_text.return_value = 'old-target'
 
-    self.assertTrue(atest_main._is_target_changed())
+    last_launch_target, changed, unchanged = (
+        atest_main._get_last_launch_target()
+    )
+    self.assertTrue(changed)
+    self.assertFalse(unchanged)
+    self.assertEqual(last_launch_target, 'old-target')
 
   @mock.patch('atest.atest_utils.get_cache_root')
-  def test_save_target_info_no_cache_root(self, mock_get_cache_root):
-    """Test _save_target_info when cache root is missing."""
+  def test_save_launch_target_info_no_cache_root(self, mock_get_cache_root):
+    """Test _save_launch_target_info when cache root is missing."""
     mock_get_cache_root.return_value = ''
 
     # Should not raise error
-    atest_main._save_target_info()
+    atest_main._save_launch_target_info()
 
   @mock.patch('os.makedirs')
   @mock.patch('atest.atest_utils.get_cache_root')
-  def test_save_target_info_missing_env(
+  def test_save_launch_target_info_missing_env(
       self, mock_get_cache_root, mock_makedirs
   ):
-    """Test _save_target_info when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
+    """Test _save_launch_target_info when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
     mock_get_cache_root.return_value = '/tmp/cache'
     with mock.patch.dict('os.environ', {}, clear=True):
-      atest_main._save_target_info()
+      atest_main._save_launch_target_info()
       mock_makedirs.assert_not_called()
 
   @mock.patch('pathlib.Path.write_text')
   @mock.patch('os.makedirs')
   @mock.patch('atest.atest_utils.get_cache_root')
   @mock.patch('os.getenv')
-  def test_save_target_info_saves(
+  def test_save_launch_target_info_saves(
       self, mock_getenv, mock_get_cache_root, mock_makedirs, mock_write_text
   ):
-    """Test _save_target_info saves correct data."""
+    """Test _save_launch_target_info saves correct data."""
     mock_get_cache_root.return_value = '/tmp/cache'
     mock_getenv.side_effect = (
         lambda key: 'target' if key == 'TARGET_PRODUCT' else 'variant'
     )
 
-    atest_main._save_target_info()
+    atest_main._save_launch_target_info()
 
     mock_makedirs.assert_called_once_with('/tmp/cache', exist_ok=True)
     mock_write_text.assert_called_once_with('target-variant')
