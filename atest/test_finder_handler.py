@@ -231,6 +231,19 @@ def _get_test_reference_types(ref):
       A list of possible FinderMethod items for the reference string.
   """
   _validate_ref(ref)
+
+  if perf_mode.is_perf_test(args=atest_configs.GLOBAL_ARGS):
+    return [
+        FinderMethod.CACHE,
+        FinderMethod.MODULE,
+        FinderMethod.INTEGRATION,
+        FinderMethod.CONFIG,
+        FinderMethod.CONFIG_JUNIT_CLASSES,
+        FinderMethod.SUITE_PLAN,
+        FinderMethod.CLASS,
+        FinderMethod.CC_CLASS,
+    ]
+
   if ref.startswith('.') or '..' in ref or ref.startswith('/'):
     return list(_FILE_PATH_FINDERS)
   if '/' in ref:
@@ -303,18 +316,6 @@ def _get_test_reference_types(ref):
         FinderMethod.MODULE,
         FinderMethod.QUALIFIED_CLASS,
         FinderMethod.PACKAGE,
-    ]
-
-  if perf_mode.is_perf_test(args=atest_configs.GLOBAL_ARGS):
-    return [
-        FinderMethod.CACHE,
-        FinderMethod.MODULE,
-        FinderMethod.INTEGRATION,
-        FinderMethod.CONFIG,
-        FinderMethod.CONFIG_JUNIT_CLASSES,
-        FinderMethod.SUITE_PLAN,
-        FinderMethod.CLASS,
-        FinderMethod.CC_CLASS,
     ]
 
   # Note: We assume that if you're referencing a file in your cwd,
