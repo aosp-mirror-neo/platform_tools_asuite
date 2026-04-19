@@ -338,6 +338,8 @@ def _is_useless_print(line: str) -> bool:
   return (
       'I/CommandInterrupter: Interrupt blocked' in line
       or 'I/CommandInterrupter: Interrupt allowed' in line
+      or 'I/AndroidBuildApiLogSaver: fetch invocation id' in line
+      or 'I/AndroidBuildApiLogSaver: I' in line
   )
 
 
