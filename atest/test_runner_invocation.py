@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import traceback
 from typing import Any, Dict, List, Set
@@ -68,9 +69,10 @@ class TestRunnerInvocation:
       tests_ret_code = self._test_runner.run_tests(
           self._test_infos, self._extra_args, reporter
       )
-    except Exception:  # pylint: disable=broad-except
+    except Exception as e:  # pylint: disable=broad-except
       is_success = False
-      err_msg = traceback.format_exc()
+      logging.exception('Runner encountered a critical failure.')
+      err_msg = str(e)
 
     if not is_success:
       reporter.runner_failure(self._test_runner.NAME, err_msg)
