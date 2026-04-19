@@ -803,6 +803,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     if not unsupported:
       return True
 
+    for info in test_infos:
+      info.data['minimal_build_disabled'] = True
+
     atest_utils.print_and_log_warning(
         'Minimal build was disabled because the following tests do not support'
         ' it: %s',

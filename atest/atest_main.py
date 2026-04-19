@@ -50,13 +50,13 @@ from typing import Any
 from atest import arg_parser
 from atest import atest_configs
 from atest import atest_execution_info
-from atest import instrumentation_test_fast_run
 from atest import atest_utils
 from atest import banner
 from atest import bug_detector
 from atest import cli_translator
 from atest import constants
 from atest import device_update
+from atest import instrumentation_test_fast_run
 from atest import module_info
 from atest import result_reporter
 from atest import rollout_control
@@ -651,7 +651,10 @@ def setup_metrics_tool_name(no_metrics: bool = False):
 
 def _is_target_changed() -> bool:
   """Check if the lunch target has changed since last run."""
-  if 'TARGET_PRODUCT' not in os.environ or 'TARGET_BUILD_VARIANT' not in os.environ:
+  if (
+      'TARGET_PRODUCT' not in os.environ
+      or 'TARGET_BUILD_VARIANT' not in os.environ
+  ):
     return False
   current_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
@@ -681,7 +684,10 @@ def _is_target_changed() -> bool:
 
 def _save_target_info():
   """Save the current lunch target info."""
-  if 'TARGET_PRODUCT' not in os.environ or 'TARGET_BUILD_VARIANT' not in os.environ:
+  if (
+      'TARGET_PRODUCT' not in os.environ
+      or 'TARGET_BUILD_VARIANT' not in os.environ
+  ):
     return
   current_target = (
       f"{os.getenv('TARGET_PRODUCT')}-{os.getenv('TARGET_BUILD_VARIANT')}"
@@ -1013,7 +1019,6 @@ class _AtestMain:
       logging.debug('Found build files were changed.')
     return build_files_changed
 
-
   def _load_module_info(self, force_build: bool = False):
     self._is_out_clean_before_module_info_build = not os.path.exists(
         os.environ.get(constants.ANDROID_PRODUCT_OUT, '')
@@ -1281,6 +1286,42 @@ class _AtestMain:
 
     build_start = time.time()
     success = atest_utils.build(build_targets, results_dir=self._results_dir)
+
+    if not success and (
+        not self._args.minimal_build
+        or any(t.data.get('minimal_build_disabled') for t in self._test_infos)
+    ):
+      unknown_targets = atest_utils.detect_unknown_targets()
+
+      if unknown_targets:
+        atest_utils.print_and_log_warning(
+            f'Detected unknown build targets: {unknown_targets}. '
+            'Attempting to recover by deleting stale jars.'
+        )
+        host_out = os.environ.get(constants.ANDROID_HOST_OUT)
+        if host_out:
+          framework_dir = pathlib.Path(host_out) / 'framework'
+          deleted_any = False
+          for target in unknown_targets:
+            stale_jar = framework_dir / f'{target}.jar'
+            if stale_jar.is_file():
+              logging.debug(f'Deleting stale jar: {stale_jar}')
+              stale_jar.unlink()
+              deleted_any = True
+
+          if deleted_any:
+            # Recalculate targets and retry
+            build_targets = self._get_build_targets()
+            # Add the -jx as a build target if user specify it.
+            if self._args.build_j:
+              build_targets.add(f'-j{self._args.build_j}')
+            atest_utils.print_and_log_info(
+                f'Retrying build with targets: {build_targets}'
+            )
+            success = atest_utils.build(
+                build_targets, results_dir=self._results_dir
+            )
+
     self._build_duration = time.time() - build_start
     metrics.BuildFinishEvent(
         duration=metrics_utils.convert_duration(self._build_duration),
