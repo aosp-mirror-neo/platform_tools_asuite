@@ -308,6 +308,20 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
   def tearDown(self):
     mock.patch.stopall()
 
+  def test_use_minimal_build_returns_false_when_unsupported(self):
+    """Test _use_minimal_build returns False when test does not support it."""
+    t_info = test_info.TestInfo(
+        uc.MODULE_NAME,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        set(),
+        test_finder='CONFIG',
+    )
+
+    self.tr._minimal_build = True
+    result = self.tr._use_minimal_build([t_info])
+
+    self.assertFalse(result)
+
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_start_socket_server')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, 'run')
   @mock.patch.object(

@@ -137,6 +137,7 @@ TEST_CONFIG_MODULE_INFO = test_info.TestInfo(
     atf_tr.AtestTradefedTestRunner.NAME,
     MODULE_BUILD_TARGETS,
     MODULE_DATA_W_CONFIG,
+    module_name=MODULE_NAME,
 )
 MODULE_INFO_HOST_1 = test_info.TestInfo(
     HOST_UNIT_TEST_NAME_1,

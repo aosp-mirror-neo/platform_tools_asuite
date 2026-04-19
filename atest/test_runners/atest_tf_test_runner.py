@@ -785,20 +785,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     if not self._minimal_build:
       return False
 
-    unsupported = set()
-    for t_info in test_infos:
-      if t_info.test_finder in [
-          'CONFIG',
-          'INTEGRATION',
-          'INTEGRATION_FILE_PATH',
-      ]:
-        unsupported.add(t_info.test_name)
-      # For ltp and kselftest, keep it as no-minimal-build.
-      elif t_info.test_name in (
-          constants.REQUIRED_LTP_TEST_MODULES
-          + constants.REQUIRED_KSELFTEST_TEST_MODULES
-      ):
-        unsupported.add(t_info.test_name)
+    unsupported = {
+        info.test_name
+        for info in test_infos
+        if not info.supports_minimal_build()
+    }
 
     if not unsupported:
       return True
@@ -868,7 +859,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
   def _create_test(self, t_info: test_info.TestInfo) -> Test:
 
-    info = self.module_info.get_module_info(t_info.raw_test_name)
+    info = self.module_info.get_module_info(t_info.module_name)
 
     if not info:
       # In cases module info does not exist (e.g. TF integration tests), use the
@@ -876,7 +867,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       # tests have their corresponding module info and only rely on the module
       # info to determine the test type.
       atest_utils.print_and_log_warning(
-          'Could not find module information for %s', t_info.raw_test_name
+          'Could not find module information for %s', t_info.module_name
       )
       return self._guess_test_type_for_missing_module(t_info)
 
@@ -899,9 +890,15 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         not self._is_host_enabled
         and t_info.get_supported_exec_mode() != constants.DEVICELESS_TEST
     ):
-      return DeviceTest(None, Variant.DEVICE, t_info.mainline_modules)
+      return DeviceTest(
+          {constants.MODULE_INFO_ID: t_info.module_name},
+          Variant.DEVICE,
+          t_info.mainline_modules,
+      )
 
-    return DevicelessTest(None, Variant.HOST)
+    return DevicelessTest(
+        {constants.MODULE_INFO_ID: t_info.module_name}, Variant.HOST
+    )
 
   def _get_host_framework_targets(self) -> Set[str]:
     """Get the build targets for all the existing jars under host framework.

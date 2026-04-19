@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import datetime
 import enum
 import fnmatch
+import gzip
 import hashlib
 import html
 import importlib.resources
@@ -303,6 +304,28 @@ def _capture_limited_output(full_log):
   return output
 
 
+def detect_unknown_targets() -> Set[str]:
+  """Checks if the build log indicates unknown target errors.
+
+  Returns:
+      A set of unknown target names found.
+  """
+  log_path = get_build_out_dir('verbose.log.gz')
+  print(f'Checking log path: {log_path}')
+  if not log_path.is_file():
+    print(f'Log file not found: {log_path}')
+    return set()
+  try:
+    with gzip.open(log_path, 'rt', encoding='utf-8') as f:
+      content = f.read()
+      matches = re.findall(r"(?i)unknown target ['\"]([^'\"]+)['\"]", content)
+      print(f'Found matches: {matches}')
+      return set(matches)
+  except IOError:
+    logging.debug(f'Failed to read log file {log_path}')
+  return set()
+
+
 def _is_useless_print(line: str) -> bool:
   """Returns True if the line is a known useless print.
 
@@ -436,7 +459,9 @@ def stream_io_output(
       wrapped_lines = (
           [line]
           if len(line) <= term_width
-          else [line[i : i + term_width] for i in range(0, len(line), term_width)]
+          else [
+              line[i : i + term_width] for i in range(0, len(line), term_width)
+          ]
       )
       with lock:
         reset_output()
@@ -596,7 +621,9 @@ def _run_build_cmd_with_limited_output(
     raise subprocess.CalledProcessError(e.returncode, e.cmd, output)
 
 
-def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str], results_dir: str = None):
+def _run_build_cmd(
+    cmd: List[str], env_vars: Dict[str, str], results_dir: str = None
+):
   """The main process of building targets.
 
   Args:
@@ -629,7 +656,9 @@ def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str], results_dir: str = 
       log_file_path = None
       if results_dir:
         log_file_path = os.path.join(results_dir, 'subprocess_output_build.txt')
-      _run_build_cmd_with_limited_output(cmd, env_vars=env_vars, log_file_path=log_file_path)
+      _run_build_cmd_with_limited_output(
+          cmd, env_vars=env_vars, log_file_path=log_file_path
+      )
     _send_build_condition_metrics(build_profiler, cmd)
     print_and_log_info('Build successful')
     return True

@@ -16,9 +16,9 @@
 
 """Unittests for cache_finder."""
 
-
 import unittest
 
+from atest import constants
 from atest.test_finders import test_info
 
 
@@ -34,6 +34,25 @@ class TestInfoUnittests(unittest.TestCase):
       build_targets.add('MODULES-IN-%s' % exp_rel_path.replace('/', '-'))
     t_info = test_info.TestInfo('mock_name', 'mock_runner', build_targets)
     self.assertEqual(sorted(t_info.get_test_paths()), sorted(exp_rel_paths))
+
+  def test_supports_minimal_build(self):
+    """Test supports_minimal_build method."""
+    # Test default supports minimal build.
+    t_info = test_info.TestInfo('mock_name', 'mock_runner', set())
+    self.assertTrue(t_info.supports_minimal_build())
+
+    # Test CONFIG finder does not support minimal build.
+    t_info = test_info.TestInfo(
+        'mock_name', 'mock_runner', set(), test_finder='CONFIG'
+    )
+    self.assertFalse(t_info.supports_minimal_build())
+
+    # Test LTP module does not support minimal build.
+    if constants.REQUIRED_LTP_TEST_MODULES:
+      t_info = test_info.TestInfo(
+          constants.REQUIRED_LTP_TEST_MODULES[0], 'mock_runner', set()
+      )
+      self.assertFalse(t_info.supports_minimal_build())
 
 
 if __name__ == '__main__':

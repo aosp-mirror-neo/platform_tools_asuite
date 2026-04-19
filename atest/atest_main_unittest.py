@@ -378,6 +378,37 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._run_build_step())
 
+  @mock.patch.object(atest_utils, 'build')
+  @mock.patch.object(atest_utils, 'detect_unknown_targets')
+  @mock.patch.object(atest_main._AtestMain, '_get_build_targets')
+  def test_run_build_step_retries_on_unknown_target(
+      self, mock_get_build_targets, mock_detect, mock_build
+  ):
+    """Test _run_build_step retries when unknown targets are detected."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    pseudo_atest_main._args = atest_main._parse_args(argv=[])
+    pseudo_atest_main._results_dir = '/tmp/results'
+    pseudo_atest_main._test_infos = [
+        test_info.TestInfo('mod', 'Runner', set(), test_finder='CONFIG')
+    ]
+
+    mock_get_build_targets.return_value = {'target1', 'target2'}
+
+    # First build fails, second succeeds
+    mock_build.side_effect = [False, True]
+    mock_detect.return_value = {'target1'}
+
+    # Mock environment and file system operations
+    with mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': '/tmp/host_out'}):
+      with mock.patch('pathlib.Path.is_file', return_value=True):
+        with mock.patch('pathlib.Path.unlink') as mock_unlink:
+
+          exit_code = pseudo_atest_main._run_build_step()
+
+          self.assertIsNone(exit_code)
+          self.assertEqual(mock_build.call_count, 2)
+          mock_unlink.assert_called_once()
+
   @mock.patch('atest.instrumentation_test_fast_run.execute')
   def test__run_fast_instrumentation_tests(self, mock_execute):
     """Test _run_fast_instrumentation_tests method."""
@@ -1199,7 +1230,9 @@ class AtestMainUnitTests(unittest.TestCase):
 
   @mock.patch('os.makedirs')
   @mock.patch('atest.atest_utils.get_cache_root')
-  def test_save_target_info_missing_env(self, mock_get_cache_root, mock_makedirs):
+  def test_save_target_info_missing_env(
+      self, mock_get_cache_root, mock_makedirs
+  ):
     """Test _save_target_info when TARGET_PRODUCT or TARGET_BUILD_VARIANT is missing."""
     mock_get_cache_root.return_value = '/tmp/cache'
     with mock.patch.dict('os.environ', {}, clear=True):

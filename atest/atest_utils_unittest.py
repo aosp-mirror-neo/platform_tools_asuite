@@ -360,6 +360,23 @@ class AtestUtilsUnittests(unittest.TestCase):
     want_list = []
     self.assertEqual(want_list, atest_utils._capture_fail_section(test_list))
 
+  @mock.patch('gzip.open')
+  @mock.patch('atest.atest_utils.get_build_out_dir')
+  def test_detect_unknown_targets(self, mock_get_build_out_dir, mock_gzip_open):
+    """Test detect_unknown_targets."""
+    mock_path = mock.Mock()
+    mock_path.is_file.return_value = True
+    mock_get_build_out_dir.return_value = mock_path
+
+    mock_gzip_open.return_value.__enter__.return_value = StringIO(
+        "ninja: error: unknown target 'target1'\n"
+        "ninja: error: unknown target 'target2'\n"
+    )
+
+    targets = atest_utils.detect_unknown_targets()
+
+    self.assertEqual(targets, {'target1', 'target2'})
+
   def test_is_test_mapping_host_unit_test_only_specified(self):
     """Test method is_test_mapping."""
     host_unit_test_arg = '--host-unit-test-only'
@@ -1146,7 +1163,6 @@ class AtestUtilsUnittests(unittest.TestCase):
     expect_types = set([FilterType.WILDCARD_FILTER.value])
     self.assertEqual(atest_utils.get_filter_types(filters), expect_types)
 
-
   @mock.patch(
       'subprocess.check_output',
       return_value=b'127.0.0.1:40623\toffline\n127.0.0.1:40625\toffline\n',
@@ -1360,24 +1376,25 @@ FAILED            : 0
 
     self.assertEqual(actual_elapsed_time, expected_elapsed_time)
 
-
   def test_flatten_test_filters_simple(self):
     from atest.test_finders import test_info
-    f1 = test_info.TestFilter("ClassA", frozenset(["Method1"]))
-    f2 = test_info.TestFilter("ClassA", frozenset(["Method2"]))
+
+    f1 = test_info.TestFilter('ClassA', frozenset(['Method1']))
+    f2 = test_info.TestFilter('ClassA', frozenset(['Method2']))
     flat = atest_utils.flatten_test_filters(frozenset([f1, f2]))
     self.assertEqual(len(flat), 1)
     f = list(flat)[0]
-    self.assertEqual(f.class_name, "ClassA")
-    self.assertEqual(f.methods, frozenset(["Method1", "Method2"]))
+    self.assertEqual(f.class_name, 'ClassA')
+    self.assertEqual(f.methods, frozenset(['Method1', 'Method2']))
 
   def test_flatten_test_infos_simple(self):
     from atest.test_finders import test_info
-    ti1 = test_info.TestInfo("Module1", "Runner", set(), data={})
-    ti2 = test_info.TestInfo("Module1", "Runner", set(), data={})
+
+    ti1 = test_info.TestInfo('Module1', 'Runner', set(), data={})
+    ti2 = test_info.TestInfo('Module1', 'Runner', set(), data={})
     flat = atest_utils.flatten_test_infos([ti1, ti2])
     self.assertEqual(len(flat), 1)
-    self.assertEqual(flat[0].test_name, "Module1")
+    self.assertEqual(flat[0].test_name, 'Module1')
 
 
 if __name__ == '__main__':
