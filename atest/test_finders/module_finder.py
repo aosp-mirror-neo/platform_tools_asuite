@@ -1178,7 +1178,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             return [tinfo]
     return None
 
-  def find_test_by_config_junit_classes(
+  def find_test_by_perf_junit_classes(
       self, junit_class_name: str
   ) -> list[test_info.TestInfo]:
     """Find test for the given junit class name.

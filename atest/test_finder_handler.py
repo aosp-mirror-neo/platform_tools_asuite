@@ -143,9 +143,9 @@ class FinderMethod(Enum):
       module_finder.ModuleFinder.find_test_by_config_name,
       module_finder.ModuleFinder,
   )
-  CONFIG_JUNIT_CLASSES = (
-      'CONFIG',
-      module_finder.ModuleFinder.find_test_by_config_junit_classes,
+  PERF_JUNIT_CLASSES = (
+      'PERF_JUNIT_CLASSES',
+      module_finder.ModuleFinder.find_test_by_perf_junit_classes,
       module_finder.ModuleFinder,
   )
 
@@ -238,7 +238,7 @@ def _get_test_reference_types(ref):
         FinderMethod.MODULE,
         FinderMethod.INTEGRATION,
         FinderMethod.CONFIG,
-        FinderMethod.CONFIG_JUNIT_CLASSES,
+        FinderMethod.PERF_JUNIT_CLASSES,
         FinderMethod.SUITE_PLAN,
         FinderMethod.CLASS,
         FinderMethod.CC_CLASS,
