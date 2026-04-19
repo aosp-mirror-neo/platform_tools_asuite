@@ -185,7 +185,7 @@ def _get_args_from_config():
     config_path.write_text(constants.ATEST_EXAMPLE_ARGS, encoding='utf8')
     return [], False
 
-  print(f'\n{atest_utils.mark_cyan("Reading config:")} {config_path}')
+  logging.info(f'Reading config: {config_path}')
   args = []
   has_ignored_args = False
   for entry in config_path.read_text(encoding='utf8').splitlines():
