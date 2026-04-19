@@ -271,3 +271,18 @@ background_result_upload = RolloutControlledFeature(
     env_control_flag='BACKGROUND_RESULT_UPLOAD',
     feature_id=8,
 )
+
+config_minimal_build = RolloutControlledFeature(
+    name='Minimal build for CONFIG test runner',
+    rollout_percentage=5,
+    env_control_flag='CONFIG_MINIMAL_BUILD',
+    feature_id=9,
+    print_message=(
+        'Minimal build is enabled for CONFIG test runner under gradual rollout.'
+        ' If you see test start failing with dependency issue, please disable'
+        ' this feature by setting CONFIG_MINIMAL_BUILD=0 in your atest command,'
+        ' e.g. `CONFIG_MINIMAL_BUILD=0 atest <targets>` to revert, and we will'
+        ' be automatically notified. See http://go/atest#minimal-build-mode for'
+        ' more details.'
+    ),
+)

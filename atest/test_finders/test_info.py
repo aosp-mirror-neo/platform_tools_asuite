@@ -18,6 +18,7 @@ from collections import namedtuple
 from typing import Set
 
 from atest import constants
+from atest import rollout_control
 
 TestFilterBase = namedtuple('TestFilter', ['class_name', 'methods'])
 MODULE_COMPATIBILITY_SUITES_RAVENWOOD_TESTS = 'ravenwood-tests'
@@ -183,6 +184,12 @@ class TestInfo:
         'INTEGRATION',
         'INTEGRATION_FILE_PATH',
     ]:
+      return False
+
+    if (
+        self.test_finder == 'CONFIG'
+        and not rollout_control.config_minimal_build.is_enabled()
+    ):
       return False
 
     if self.test_name in (
