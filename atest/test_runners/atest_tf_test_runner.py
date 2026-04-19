@@ -915,9 +915,19 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     ).joinpath('framework')
     if framework_host_dir.is_dir():
       jars = framework_host_dir.glob('*.jar')
+      auto_skip_count = 0
       for jar in jars:
-        if self.module_info.is_module(jar.stem):
-          host_targets.add(jar.stem)
+        file_name = jar.stem
+        if file_name.endswith('-hostdex'):
+          auto_skip_count += 1
+          continue
+        if self.module_info.is_module(file_name):
+          host_targets.add(file_name)
+      if auto_skip_count > 0:
+        metrics.LocalDetectEvent(
+            detect_type=DetectType.AUTO_REMOVE_STALE_JARS,
+            result=(-1) * auto_skip_count,
+        )
       logging.debug('Found exist host framework target:%s', host_targets)
     return host_targets
 
