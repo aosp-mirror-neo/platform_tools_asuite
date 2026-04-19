@@ -40,6 +40,7 @@ class TestInfo:
       install_locations=None,
       test_finder='',
       compatibility_suites=None,
+      module_name=None,
   ):
     """Init for TestInfo.
 
@@ -56,9 +57,12 @@ class TestInfo:
         test_finder: String of test finder.
         compatibility_suites: A list of compatibility_suites. It's a snippet of
           compatibility_suites in module_info. e.g. ["device-tests",  "vts10"]
+        module_name: The name of the module that the test belongs to. If not
+          provided, it will be set to test_name.
     """
     self.test_name = test_name
     self.raw_test_name = test_name
+    self.module_name = module_name or test_name
     self.test_runner = test_runner
     self.data = data if data else {}
     self.suite = suite
@@ -88,6 +92,7 @@ class TestInfo:
     return (
         f'test_name:{self.test_name} - '
         f'raw_test_name:{self.raw_test_name} - '
+        f'module_name:{self.module_name} - '
         f'test_runner:{self.test_runner} - '
         f'build_targets:{self._build_targets} - data:{self.data} - '
         f'suite:{self.suite} - module_class:{self.module_class} - '

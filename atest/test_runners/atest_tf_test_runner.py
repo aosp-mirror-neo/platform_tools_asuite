@@ -868,7 +868,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
   def _create_test(self, t_info: test_info.TestInfo) -> Test:
 
-    info = self.module_info.get_module_info(t_info.raw_test_name)
+    info = self.module_info.get_module_info(t_info.module_name)
 
     if not info:
       # In cases module info does not exist (e.g. TF integration tests), use the
@@ -876,7 +876,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       # tests have their corresponding module info and only rely on the module
       # info to determine the test type.
       atest_utils.print_and_log_warning(
-          'Could not find module information for %s', t_info.raw_test_name
+          'Could not find module information for %s', t_info.module_name
       )
       return self._guess_test_type_for_missing_module(t_info)
 
@@ -899,9 +899,15 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         not self._is_host_enabled
         and t_info.get_supported_exec_mode() != constants.DEVICELESS_TEST
     ):
-      return DeviceTest(None, Variant.DEVICE, t_info.mainline_modules)
+      return DeviceTest(
+          {constants.MODULE_INFO_ID: t_info.module_name},
+          Variant.DEVICE,
+          t_info.mainline_modules,
+      )
 
-    return DevicelessTest(None, Variant.HOST)
+    return DevicelessTest(
+        {constants.MODULE_INFO_ID: t_info.module_name}, Variant.HOST
+    )
 
   def _get_host_framework_targets(self) -> Set[str]:
     """Get the build targets for all the existing jars under host framework.

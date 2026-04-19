@@ -1171,6 +1171,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
               compatibility_suites=mod_info.get(
                   constants.MODULE_COMPATIBILITY_SUITES, []
               ),
+              module_name=module_name,
           )
           if tinfo:
             # There should have only one test_config with the same
@@ -1224,6 +1225,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
               compatibility_suites=mod_info.get(
                   constants.MODULE_COMPATIBILITY_SUITES, []
               ),
+              module_name=module_name,
           )
 
           test_infos.append(tinfo)
