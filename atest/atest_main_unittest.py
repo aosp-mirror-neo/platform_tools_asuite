@@ -389,9 +389,7 @@ class AtestMainUnitTests(unittest.TestCase):
     pseudo_atest_main._args = atest_main._parse_args(argv=[])
     pseudo_atest_main._results_dir = '/tmp/results'
     pseudo_atest_main._test_infos = [
-        test_info.TestInfo(
-            'mod', 'Runner', set(), data={'minimal_build_disabled': True}
-        )
+        test_info.TestInfo('mod', 'Runner', set(), test_finder='CONFIG')
     ]
 
     mock_get_build_targets.return_value = {'target1', 'target2'}

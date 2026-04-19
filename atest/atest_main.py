@@ -1289,7 +1289,7 @@ class _AtestMain:
 
     if not success and (
         not self._args.minimal_build
-        or any(t.data.get('minimal_build_disabled') for t in self._test_infos)
+        or any(not t.supports_minimal_build() for t in self._test_infos)
     ):
       unknown_targets = atest_utils.detect_unknown_targets()
 

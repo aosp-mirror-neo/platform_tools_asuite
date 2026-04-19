@@ -785,26 +785,14 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     if not self._minimal_build:
       return False
 
-    unsupported = set()
-    for t_info in test_infos:
-      if t_info.test_finder in [
-          'CONFIG',
-          'INTEGRATION',
-          'INTEGRATION_FILE_PATH',
-      ]:
-        unsupported.add(t_info.test_name)
-      # For ltp and kselftest, keep it as no-minimal-build.
-      elif t_info.test_name in (
-          constants.REQUIRED_LTP_TEST_MODULES
-          + constants.REQUIRED_KSELFTEST_TEST_MODULES
-      ):
-        unsupported.add(t_info.test_name)
+    unsupported = {
+        info.test_name
+        for info in test_infos
+        if not info.supports_minimal_build()
+    }
 
     if not unsupported:
       return True
-
-    for info in test_infos:
-      info.data['minimal_build_disabled'] = True
 
     atest_utils.print_and_log_warning(
         'Minimal build was disabled because the following tests do not support'

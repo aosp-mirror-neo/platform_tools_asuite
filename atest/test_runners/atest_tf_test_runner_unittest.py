@@ -308,8 +308,8 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
   def tearDown(self):
     mock.patch.stopall()
 
-  def test_use_minimal_build_disabled_sets_flag(self):
-    """Test _use_minimal_build sets flag in TestInfo.data when disabled."""
+  def test_use_minimal_build_returns_false_when_unsupported(self):
+    """Test _use_minimal_build returns False when test does not support it."""
     t_info = test_info.TestInfo(
         uc.MODULE_NAME,
         atf_tr.AtestTradefedTestRunner.NAME,
@@ -321,7 +321,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     result = self.tr._use_minimal_build([t_info])
 
     self.assertFalse(result)
-    self.assertTrue(t_info.data.get('minimal_build_disabled'))
 
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_start_socket_server')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, 'run')

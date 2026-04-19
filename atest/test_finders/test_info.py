@@ -173,6 +173,27 @@ class TestInfo:
       return constants.DEVICE_TEST
     return constants.BOTH_TEST
 
+  def supports_minimal_build(self) -> bool:
+    """Check if the test supports minimal build.
+
+    Returns:
+        True if the test supports minimal build, False otherwise.
+    """
+    if self.test_finder in [
+        'CONFIG',
+        'INTEGRATION',
+        'INTEGRATION_FILE_PATH',
+    ]:
+      return False
+
+    if self.test_name in (
+        constants.REQUIRED_LTP_TEST_MODULES
+        + constants.REQUIRED_KSELFTEST_TEST_MODULES
+    ):
+      return False
+
+    return True
+
   def get_test_paths(self):
     """Get the relative path of test_info.
 
