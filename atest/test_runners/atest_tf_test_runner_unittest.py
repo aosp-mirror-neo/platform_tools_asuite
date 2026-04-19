@@ -314,7 +314,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         uc.MODULE_NAME,
         atf_tr.AtestTradefedTestRunner.NAME,
         set(),
-        test_finder='CONFIG',
+        test_finder='INTEGRATION',
     )
 
     self.tr._minimal_build = True

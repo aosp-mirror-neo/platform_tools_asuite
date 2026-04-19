@@ -180,7 +180,6 @@ class TestInfo:
         True if the test supports minimal build, False otherwise.
     """
     if self.test_finder in [
-        'CONFIG',
         'INTEGRATION',
         'INTEGRATION_FILE_PATH',
     ]:

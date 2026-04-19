@@ -41,11 +41,11 @@ class TestInfoUnittests(unittest.TestCase):
     t_info = test_info.TestInfo('mock_name', 'mock_runner', set())
     self.assertTrue(t_info.supports_minimal_build())
 
-    # Test CONFIG finder does not support minimal build.
+    # Test CONFIG finder supports minimal build.
     t_info = test_info.TestInfo(
         'mock_name', 'mock_runner', set(), test_finder='CONFIG'
     )
-    self.assertFalse(t_info.supports_minimal_build())
+    self.assertTrue(t_info.supports_minimal_build())
 
     # Test LTP module does not support minimal build.
     if constants.REQUIRED_LTP_TEST_MODULES:
