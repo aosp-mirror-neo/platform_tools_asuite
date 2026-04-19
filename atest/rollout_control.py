@@ -23,8 +23,10 @@ import hashlib
 import importlib.resources
 import logging
 import os
+import pathlib
 from atest import atest_enum
 from atest import atest_utils
+from atest import constants
 from atest.metrics import metrics
 
 _ENABLED_VALUES = {'true', '1'}
@@ -45,6 +47,20 @@ class _RandomizationType(enum.Enum):
 @functools.cache
 def _get_project_owners() -> list[str]:
   """Returns the owners of the feature."""
+
+  def read_owners_from_source(filename: str):
+    build_top = pathlib.Path(os.environ.get(constants.ANDROID_BUILD_TOP, ''))
+    if not build_top or not build_top.exists():
+      return []
+    path = build_top / 'tools' / 'asuite' / 'atest' / 'OWNERS'
+    if not path.exists():
+      return []
+    try:
+      return path.read_text(encoding='utf-8').splitlines()
+    except Exception as e:
+      logging.debug(e)
+      return []
+
   owners = []
   try:
     with importlib.resources.as_file(
@@ -52,14 +68,18 @@ def _get_project_owners() -> list[str]:
     ) as version_file_path:
       owners.extend(version_file_path.read_text(encoding='utf-8').splitlines())
   except (ModuleNotFoundError, FileNotFoundError) as e:
-    logging.error(e)
+    logging.debug(e)
+    owners.extend(read_owners_from_source('OWNERS'))
+
   try:
     with importlib.resources.as_file(
         importlib.resources.files('atest').joinpath('OWNERS_ADTE_TEAM')
     ) as version_file_path:
       owners.extend(version_file_path.read_text(encoding='utf-8').splitlines())
   except (ModuleNotFoundError, FileNotFoundError) as e:
-    logging.error(e)
+    logging.debug(e)
+    owners.extend(read_owners_from_source('OWNERS_ADTE_TEAM'))
+
   return [line.split('@')[0] for line in owners if '@google.com' in line]
 
 
