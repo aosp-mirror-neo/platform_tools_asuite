@@ -194,7 +194,7 @@ class TestRunnerBase:
             full_output = f.read()
         if full_output:
           print(atest_utils.mark_red('Unexpected Issue. Raw Output:'))
-          print(full_output)
+          print(str(full_output).replace('\\n', '\n'))
         # Ignore socket.recv() raising due to ctrl-c
         if not error.args or error.args[0] != errno.EINTR:
           raise error
