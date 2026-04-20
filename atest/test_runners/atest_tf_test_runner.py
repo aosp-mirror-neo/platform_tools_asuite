@@ -1709,6 +1709,7 @@ class Test(ABC):
           Target('atest_tradefed.sh', Variant.HOST),
           Target('tradefed', Variant.HOST),
           Target('tradefed-contrib', Variant.HOST),
+          Target('loganalysis', Variant.HOST),
       ]
       + [Target(t, Variant.HOST) for t in constants.GTF_TARGETS]
   )
