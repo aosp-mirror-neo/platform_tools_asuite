@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Utility functions for atest."""
+
 from __future__ import print_function
 
 import getpass
@@ -193,6 +194,7 @@ class GCPHelper:
         text=True,
         shell=True,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ).stdout.split('"')[1]
 
 
