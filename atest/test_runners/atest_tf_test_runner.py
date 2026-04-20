@@ -415,7 +415,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           logging.disable(logging.NOTSET)
 
       if logstorage_utils.is_background_upload_enabled(extra_args):
-        # Wait for invocation if it wasn't a sync upload
         _, inv = self._get_upload_flow_result(extra_args, block=False)
         if inv:
           print(
@@ -1136,7 +1135,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       except Exception as e:
         logging.error('Error in background upload flow creation: %s', e)
 
-    self._upload_thread = threading.Thread(target=_thread_target)
+    self._upload_thread = threading.Thread(target=_thread_target, daemon=True)
     self._upload_thread.start()
 
   def _get_upload_flow_result(self, extra_args, block):
