@@ -746,6 +746,13 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       all_host_jars.extend(
           [str(module_host_jars[0])] if module_host_jars else []
       )
+
+      # Add all jars in the testcases directory for this module to the classpath.
+      testcases_dir = Path(os.getenv(constants.ANDROID_HOST_OUT)).joinpath(
+          'testcases', target.module_name
+      )
+      if testcases_dir.is_dir():
+        all_host_jars.extend([str(p) for p in testcases_dir.glob('*.jar')])
     env_vars['ATEST_HOST_JARS'] = ':'.join(dict.fromkeys(all_host_jars))
     logging.debug(
         'Set env ATEST_HOST_JARS: %s.', env_vars.get('ATEST_HOST_JARS')

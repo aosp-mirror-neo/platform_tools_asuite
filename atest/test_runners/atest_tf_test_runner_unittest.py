@@ -1915,6 +1915,50 @@ class DeviceDrivenTestTest(module_info_unittest_base.ModuleInfoTest):
 
     self.assertEqual(jars, expected_order)
 
+  def test_host_jar_env_includes_testcases_jars(self):
+    with tempfile.TemporaryDirectory() as temp_dir:
+      with mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': temp_dir}):
+        tf_host_jar_path = os.path.join(temp_dir, 'tradefed.jar')
+        atest_host_jar_path = os.path.join(temp_dir, 'atest-tradefed.jar')
+        host_required_jar_path = os.path.join(temp_dir, 'host-required.jar')
+
+        # Create the testcases directory and a dummy jar
+        testcases_dir = os.path.join(temp_dir, 'testcases', 'host-required')
+        os.makedirs(testcases_dir)
+        dummy_jar = os.path.join(testcases_dir, 'a.jar')
+        with open(dummy_jar, 'w') as f:
+          f.write('dummy')
+
+        mod_info = self.create_module_info(
+            modules=[
+                module_info_unittest_base.device_driven_test_module(
+                    name='hello_world_test', host_deps=['host-required']
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='tradefed', installed=[tf_host_jar_path]
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='atest-tradefed', installed=[atest_host_jar_path]
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='host-required', installed=[host_required_jar_path]
+                ),
+            ]
+        )
+        test_infos = [test_info_of('hello_world_test')]
+        runner = atf_tr.AtestTradefedTestRunner(
+            'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+        )
+
+        runner.get_test_runner_build_reqs(test_infos)
+        _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+        atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
+
+        env = runner.generate_env_vars(dict())
+        jars = env['ATEST_HOST_JARS'].split(':')
+
+        self.assertIn(dummy_jar, jars)
+
   def test_host_driven_device_test(self):
     mod_info = self.create_module_info(
         modules=[
