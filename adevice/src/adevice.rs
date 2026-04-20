@@ -107,7 +107,7 @@ impl Host for RealHost {
 // See: https://docs.rs/tracing/latest/tracing/index.html#using-the-macros and span!
 #[macro_export]
 macro_rules! time {
-    ($fn:expr, $ident:expr) => {{
+    ($fn:expr_2021, $ident:expr_2021) => {{
         let start = std::time::Instant::now();
         let result = $fn;
         $ident = start.elapsed();

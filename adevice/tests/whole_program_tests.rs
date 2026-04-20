@@ -13,7 +13,11 @@ const NO_LOG_FILE: Option<std::fs::File> = None;
 // Just placeholder for now to show we can call adevice.
 #[test]
 fn adevice_status() -> Result<()> {
-    std::env::remove_var("HOME"); // Use default config, don't write one.
+    // SAFETY: Test code
+    // Note: set_var and remove_var have always been unsound when called in
+    // a multi-threaded context. They are marked unsafe in edition 2024.
+    // See https://doc.rust-lang.org/edition-guide/rust-2024/newly-unsafe-functions.html#stdenvset_var-remove_var
+    unsafe { std::env::remove_var("HOME") }; // Use default config, don't write one.
     let device_fs = HashMap::from([
         (PathBuf::from("system/fakefs_default_file"), file_metadata("digest1")),
         (PathBuf::from("system"), dir_metadata()),
@@ -55,7 +59,11 @@ fn adevice_status() -> Result<()> {
 
 #[test]
 fn lost_and_found_should_not_be_cleaned() -> Result<()> {
-    std::env::remove_var("HOME"); // Use default config, don't write one.
+    // SAFETY: Test code
+    // Note: set_var and remove_var have always been unsound when called in
+    // a multi-threaded context. They are marked unsafe in edition 2024.
+    // See https://doc.rust-lang.org/edition-guide/rust-2024/newly-unsafe-functions.html#stdenvset_var-remove_var
+    unsafe { std::env::remove_var("HOME") }; // Use default config, don't write one.
     let device_files = HashMap::from([
         (PathBuf::from("system_ext/lost+found"), dir_metadata()),
         (PathBuf::from("system/some_file"), file_metadata("m1")),
@@ -104,7 +112,11 @@ fn lost_and_found_should_not_be_cleaned() -> Result<()> {
 
 #[test]
 fn update_should_clean_stale_files() -> Result<()> {
-    std::env::remove_var("HOME");
+    // SAFETY: Test code
+    // Note: set_var and remove_var have always been unsound when called in
+    // a multi-threaded context. They are marked unsafe in edition 2024.
+    // See https://doc.rust-lang.org/edition-guide/rust-2024/newly-unsafe-functions.html#stdenvset_var-remove_var
+    unsafe { std::env::remove_var("HOME") };
     let device_files = HashMap::from([(PathBuf::from("system/STALE_FILE"), file_metadata("m1"))]);
 
     // Ensure the partitions exist.
@@ -136,7 +148,11 @@ fn update_should_clean_stale_files() -> Result<()> {
 
 #[test]
 fn update_big_fs_change() -> Result<()> {
-    std::env::remove_var("HOME"); // Use default config, don't write one.
+    // SAFETY: Test code
+    // Note: set_var and remove_var have always been unsound when called in
+    // a multi-threaded context. They are marked unsafe in edition 2024.
+    // See https://doc.rust-lang.org/edition-guide/rust-2024/newly-unsafe-functions.html#stdenvset_var-remove_var
+    unsafe { std::env::remove_var("HOME") }; // Use default config, don't write one.
     let device_files = HashMap::from([
         // <-- STALE_FILE not on host
         (PathBuf::from("system/STALE_FILE"), file_metadata("m1")),
