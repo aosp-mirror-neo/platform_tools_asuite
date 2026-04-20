@@ -814,6 +814,37 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     mock_create_exec_plan_args.assert_called_once_with(test_infos)
 
+  @mock.patch('os.environ.get')
+  @mock.patch('atest.test_runners.atest_tf_test_runner.Path')
+  def test_get_host_framework_targets(self, mock_path, mock_env_get):
+    """Test _get_host_framework_targets method."""
+    mock_env_get.return_value = '/dummy/host/out'
+
+    mock_dir = mock.Mock()
+    mock_path.return_value.joinpath.return_value = mock_dir
+    mock_dir.is_dir.return_value = True
+
+    mock_jar1 = mock.Mock()
+    mock_jar1.stem = 'module1'
+    mock_jar2 = mock.Mock()
+    mock_jar2.stem = 'module2-hostdex'
+    mock_jar3 = mock.Mock()
+    mock_jar3.stem = 'module3'
+
+    mock_dir.glob.return_value = [mock_jar1, mock_jar2, mock_jar3]
+
+    self.tr.module_info = mock.Mock()
+    self.tr.module_info.is_module.side_effect = lambda x: x in [
+        'module1',
+        'module2',
+    ]
+
+    host_targets = self.tr._get_host_framework_targets()
+
+    self.assertIn('module1', host_targets)
+    self.assertIn('module2', host_targets)
+    self.assertNotIn('module3', host_targets)
+
   def test_flatten_test_filters(self):
     """Test flatten_test_filters method."""
     # No Flattening
