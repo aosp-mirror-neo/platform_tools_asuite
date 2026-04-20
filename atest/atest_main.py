@@ -1317,6 +1317,12 @@ class _AtestMain:
               stale_jar.unlink()
               deleted_any = True
 
+            stale_hostdex_jar = framework_dir / f'{target}-hostdex.jar'
+            if stale_hostdex_jar.is_file():
+              logging.debug(f'Deleting stale hostdex jar: {stale_hostdex_jar}')
+              stale_hostdex_jar.unlink()
+              deleted_any = True
+
           if deleted_any:
             # Recalculate targets and retry
             build_targets = self._get_build_targets()

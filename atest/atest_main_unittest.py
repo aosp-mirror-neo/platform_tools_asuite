@@ -407,7 +407,59 @@ class AtestMainUnitTests(unittest.TestCase):
 
           self.assertIsNone(exit_code)
           self.assertEqual(mock_build.call_count, 2)
-          mock_unlink.assert_called_once()
+          self.assertEqual(mock_unlink.call_count, 2)
+
+  @mock.patch.object(atest_utils, 'build')
+  @mock.patch.object(atest_utils, 'detect_unknown_targets')
+  @mock.patch.object(atest_main._AtestMain, '_get_build_targets')
+  def test_run_build_step_deletes_hostdex_jar(
+      self, mock_get_build_targets, mock_detect, mock_build
+  ):
+    """Test _run_build_step deletes hostdex jars."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    pseudo_atest_main._args = atest_main._parse_args(argv=[])
+    pseudo_atest_main._results_dir = '/tmp/results'
+    pseudo_atest_main._test_infos = [
+        test_info.TestInfo('mod', 'Runner', set(), test_finder='INTEGRATION')
+    ]
+
+    mock_get_build_targets.return_value = {'target1'}
+    mock_detect.return_value = {'target1'}
+
+    with mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': '/tmp/host_out'}):
+
+      # Scenario 1: Only regular jar exists
+      with fake_filesystem_unittest.Patcher() as patcher:
+        mock_build.side_effect = [False, True]
+        patcher.fs.create_file('/tmp/host_out/framework/target1.jar')
+
+        pseudo_atest_main._run_build_step()
+
+        self.assertFalse(os.path.exists('/tmp/host_out/framework/target1.jar'))
+
+      # Scenario 2: Only hostdex jar exists
+      with fake_filesystem_unittest.Patcher() as patcher:
+        mock_build.side_effect = [False, True]
+        patcher.fs.create_file('/tmp/host_out/framework/target1-hostdex.jar')
+
+        pseudo_atest_main._run_build_step()
+
+        self.assertFalse(
+            os.path.exists('/tmp/host_out/framework/target1-hostdex.jar')
+        )
+
+      # Scenario 3: Both exist
+      with fake_filesystem_unittest.Patcher() as patcher:
+        mock_build.side_effect = [False, True]
+        patcher.fs.create_file('/tmp/host_out/framework/target1.jar')
+        patcher.fs.create_file('/tmp/host_out/framework/target1-hostdex.jar')
+
+        pseudo_atest_main._run_build_step()
+
+        self.assertFalse(os.path.exists('/tmp/host_out/framework/target1.jar'))
+        self.assertFalse(
+            os.path.exists('/tmp/host_out/framework/target1-hostdex.jar')
+        )
 
   @mock.patch('atest.instrumentation_test_fast_run.execute')
   def test__run_fast_instrumentation_tests(self, mock_execute):
