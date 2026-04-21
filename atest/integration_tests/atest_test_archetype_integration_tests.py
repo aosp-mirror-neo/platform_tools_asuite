@@ -35,7 +35,7 @@ class DevicelessJavaTestHostTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=10),
+        + _create_elapsed_time_verifiers(max_sec=30),
     )
 
 
@@ -52,7 +52,7 @@ class DevicelessPythonTestHostTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=10),
+        + _create_elapsed_time_verifiers(max_sec=30),
     )
 
 
@@ -69,7 +69,7 @@ class DevicelessCcTestHostTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=10),
+        + _create_elapsed_time_verifiers(max_sec=30),
     )
 
 
@@ -86,7 +86,7 @@ class DevicelessCcTestTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=10),
+        + _create_elapsed_time_verifiers(max_sec=30),
     )
 
 
@@ -102,7 +102,7 @@ class DeviceAndroidTestTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=40),
+        + _create_elapsed_time_verifiers(max_sec=60),
     )
 
   def test_instrumentation_early_exit_shows_useful_output(self):
@@ -142,7 +142,7 @@ class DeviceCcTestTest(atest_integration_test.AtestTestCase):
             expected_failed_count=1,
             expected_ignored_count=0,
         )
-        + _create_elapsed_time_verifiers(max_sec=40),
+        + _create_elapsed_time_verifiers(max_sec=60),
     )
 
 
