@@ -705,6 +705,80 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     for arg in BG_UPLOAD_ARGS.split():
       self.assertIn(arg, run_command[0].split())
 
+  def _setup_mock_upload(self):
+    mock_thread = mock.Mock()
+    self.tr._upload_thread = mock_thread
+    self.tr._upload_result = ('creds', 'inv', {})
+    return mock_thread
+
+  def test__get_upload_flow_result_not_alive(self):
+    """Test _get_upload_flow_result returns result when thread is not alive."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = False
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=False)
+
+    self.assertEqual(creds, 'creds')
+    self.assertEqual(inv, 'inv')
+    self.assertIsNone(self.tr._upload_thread)
+
+  def test__get_upload_flow_result_alive_non_blocking(self):
+    """Test _get_upload_flow_result returns None when thread is alive and non-blocking."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = True
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=False)
+
+    self.assertIsNone(creds)
+    self.assertIsNone(inv)
+    self.assertIsNotNone(self.tr._upload_thread)
+
+  def test__get_upload_flow_result_alive_blocking(self):
+    """Test _get_upload_flow_result returns result when thread is alive and blocking."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = False
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=True)
+
+    self.assertEqual(creds, 'creds')
+    self.assertEqual(inv, 'inv')
+    self.assertIsNone(self.tr._upload_thread)
+    mock_thread.join.assert_called_once_with()
+
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+      return_value=True,
+  )
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_get_upload_flow_result')
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner, 'run_tests_pretty', return_value=0
+  )
+  @mock.patch('atest.logstorage.background_uploader.start')
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_handle_native_tests')
+  def test_run_tests_background_upload_not_ready(
+      self,
+      mock_handle_native,
+      mock_bg_start,
+      mock_run_pretty,
+      mock_get_result,
+      mock_bg_enabled,
+  ):
+    """Test run_tests skips upload when setup is not ready."""
+    mock_reporter = mock.Mock()
+    mock_thread = mock.Mock()
+    self.tr._upload_thread = mock_thread
+
+    # Simulate setup not ready: thread stays alive, returns None
+    mock_thread.is_alive.return_value = True
+    mock_get_result.return_value = (None, None)
+
+    self.tr.run_tests([MODULE2_INFO], {}, mock_reporter)
+
+    # Verify _get_upload_flow_result called with block=False
+    mock_get_result.assert_called_once_with({}, block=False)
+    # Verify background uploader NOT started
+    mock_bg_start.assert_not_called()
+
   @mock.patch(
       'atest.test_runners.atest_tf_test_runner.is_log_upload_enabled',
       return_value=False,
