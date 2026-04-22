@@ -823,6 +823,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       build_targets, _ = self._get_test_runner_reqs_minimal(test_infos)
       return build_targets
 
+    self._minimal_build = False
     return self._get_test_runner_build_reqs_maximal(test_infos)
 
   def _get_test_runner_build_reqs_maximal(
