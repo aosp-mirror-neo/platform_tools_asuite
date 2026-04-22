@@ -181,14 +181,11 @@ class TestInfo:
         True if the test supports minimal build, False otherwise.
     """
     if self.test_finder in [
+        'CONFIG',
+        'PERF_JUNIT_CLASSES',
         'INTEGRATION',
         'INTEGRATION_FILE_PATH',
     ]:
-      return False
-
-    if (
-        self.test_finder == 'CONFIG' or self.test_finder == 'PERF_JUNIT_CLASSES'
-    ) and not rollout_control.config_minimal_build.is_enabled():
       return False
 
     if self.test_name in (
