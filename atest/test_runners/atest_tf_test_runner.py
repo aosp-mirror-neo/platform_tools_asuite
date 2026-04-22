@@ -834,6 +834,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       build_req = {constants.GTF_TARGET}
     # Always add ATest's own TF target.
     build_req.add(constants.ATEST_TF_MODULE)
+
+    # Add dependencies required by atest_tradefed.sh
+    build_req.add('loganalysis')
+    build_req.add('grpc-java-netty')
+    build_req.add('netty-unshaded-1.56.0')
     # Add adb if we can't find it.
     for executable in EXEC_DEPENDENCIES:
       if self._is_missing_exec(executable):
