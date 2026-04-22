@@ -45,7 +45,7 @@ class _RandomizationType(enum.Enum):
 
 
 @functools.cache
-def _get_project_owners() -> list[str]:
+def _get_atest_owners() -> list[str]:
   """Returns the owners of the feature."""
 
   def read_owners_from_source(filename: str):
@@ -124,7 +124,7 @@ class RolloutControlledFeature:
           f'Feature ID must be a positive integer. Got {feature_id} instead.'
       )
     if owners is None:
-      owners = _get_project_owners()
+      owners = _get_atest_owners()
     self._name = name
     self._rollout_percentage = rollout_percentage
     self._env_control_flag = env_control_flag
@@ -286,7 +286,7 @@ early_device_check = RolloutControlledFeature(
 
 background_result_upload = RolloutControlledFeature(
     name='Background result upload',
-    owners=['asaidak@google.com'],
+    owners=['asaidak@google.com'] + _get_atest_owners(),
     rollout_percentage=0,
     env_control_flag='BACKGROUND_RESULT_UPLOAD',
     feature_id=8,
