@@ -322,6 +322,25 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     self.assertFalse(result)
 
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner, '_get_test_runner_build_reqs_maximal'
+  )
+  def test_get_test_runner_build_reqs_sets_minimal_build_false_when_unsupported(
+      self, mock_maximal
+  ):
+    """Test get_test_runner_build_reqs sets _minimal_build to False when unsupported."""
+    t_info = test_info.TestInfo(
+        uc.MODULE_NAME,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        set(),
+        test_finder='INTEGRATION',
+    )
+
+    self.tr._minimal_build = True
+    self.tr.get_test_runner_build_reqs([t_info])
+
+    self.assertFalse(self.tr._minimal_build)
+
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_start_socket_server')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, 'run')
   @mock.patch.object(
