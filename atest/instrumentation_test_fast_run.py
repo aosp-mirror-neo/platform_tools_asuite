@@ -25,10 +25,10 @@ import re
 import subprocess
 from typing import List, Tuple
 import xml.etree.ElementTree as ET
+from atest import atest_configs
 from atest import atest_utils
 from atest import constants
 from atest.atest_enum import ExitCode
-
 
 # Example of elements and attributes in aapt dump xmltree` output:
 # E: manifest (line=17)
@@ -53,7 +53,10 @@ from atest.atest_enum import ExitCode
 #     A: android:name(0x01010003)="androidx.test.runner.AndroidJUnitRunner" (Raw: "androidx.test.runner.AndroidJUnitRunner")
 #     A: android:targetPackage(0x01010021)="com.android.wm.shell.tests" (Raw: "com.android.wm.shell.tests")
 _XMLTREE_ELEMENT = re.compile(r'^(\s*)E: ([\w:-]+) \(line=-?\d*\)$')
-_XMLTREE_ATTR = re.compile(r'^\s*A: ([\w:.-]+)(?:\(0x[0-9a-f]+\))?=(?:\(type 0x[0-9a-f]+\))?(.*?)(?: \(Raw: .*\))?$')
+_XMLTREE_ATTR = re.compile(
+    r'^\s*A: ([\w:.-]+)(?:\(0x[0-9a-f]+\))?=(?:\(type 0x[0-9a-f]+\))?(.*?)(?:'
+    r' \(Raw: .*\))?$'
+)
 
 
 class InstrumentationTestFastRunner:
@@ -64,7 +67,6 @@ class InstrumentationTestFastRunner:
     self.test_runner = test_runner
     self.args = {}
     self.options = []
-
 
   def run(
       self,
@@ -79,7 +81,10 @@ class InstrumentationTestFastRunner:
     local_options = list(self.options)
     if '-r' not in local_options:
       local_options.append('-r')
-    if disable_hidden_api_checks and '--no-hidden-api-checks' not in local_options:
+    if (
+        disable_hidden_api_checks
+        and '--no-hidden-api-checks' not in local_options
+    ):
       local_options.append('--no-hidden-api-checks')
 
     if abi and '--abi' not in local_options:
@@ -88,7 +93,10 @@ class InstrumentationTestFastRunner:
     local_args = dict(self.args)
     local_args['newRunListenerMode'] = 'true'
 
-    not_annotations = ['com.android.compatibility.common.util.PreviewOnly', 'org.junit.Ignore']
+    not_annotations = [
+        'com.android.compatibility.common.util.PreviewOnly',
+        'org.junit.Ignore',
+    ]
     if config_path:
       not_annotations.extend(_get_not_annotations_from_config(config_path))
     not_annotations = list(dict.fromkeys(not_annotations))
@@ -134,7 +142,7 @@ def is_instrumentation_fast_run_supported(module_name: str) -> bool:
 
 
 def partition_test_infos_by_fast_run_support(
-    test_infos: List
+    test_infos: List,
 ) -> tuple[List, List]:
   """Partitions test infos based on fast run support.
 
@@ -147,7 +155,7 @@ def partition_test_infos_by_fast_run_support(
     - The second list contains test infos for which fast run is not supported.
   """
   supported_test_infos = []
-  unsupported_test_infos  = []
+  unsupported_test_infos = []
   for t_info in test_infos:
     if is_instrumentation_fast_run_supported(t_info.test_name):
       supported_test_infos.append(t_info)
@@ -170,7 +178,12 @@ def install_apk(apk_path: str, module_name: str) -> bool:
   abi = _get_primary_abi()
   current_user = _get_current_android_user()
   cmd = [
-      'adb', 'install', '--user', current_user, '-t', '-g',
+      'adb',
+      'install',
+      '--user',
+      current_user,
+      '-t',
+      '-g',
   ]
   if abi:
     cmd.extend(['--abi', abi])
@@ -181,7 +194,9 @@ def install_apk(apk_path: str, module_name: str) -> bool:
     subprocess.run(cmd, check=True)
     return True
   except subprocess.CalledProcessError as e:
-    atest_utils.print_and_log_error(f'APK installation failed for {module_name}: {e}')
+    atest_utils.print_and_log_error(
+        f'APK installation failed for {module_name}: {e}'
+    )
     return False
 
 
@@ -210,7 +225,9 @@ def execute(test_infos: List) -> int:
 
   overall_exit_code = ExitCode.SUCCESS
   for module_name, tf_strings in module_filters.items():
-    overall_exit_code |= _run_single_module(module_name, tf_strings, primary_abi, out_dir)
+    overall_exit_code |= _run_single_module(
+        module_name, tf_strings, primary_abi, out_dir
+    )
 
   return overall_exit_code
 
@@ -230,7 +247,7 @@ def _get_primary_abi() -> str | None:
     output = subprocess.check_output(
         ['adb', 'shell', 'getprop', 'ro.product.cpu.abi'],
         text=True,
-        stderr=subprocess.PIPE
+        stderr=subprocess.PIPE,
     )
     abi = output.strip()
     return abi
@@ -249,7 +266,7 @@ def _get_current_android_user() -> str:
     output = subprocess.check_output(
         ['adb', 'shell', 'am', 'get-current-user'],
         text=True,
-        stderr=subprocess.PIPE
+        stderr=subprocess.PIPE,
     )
     return output.strip()
   except subprocess.CalledProcessError as e:
@@ -275,7 +292,10 @@ def _is_hidden_api_checks_disabled(config_path: str) -> bool:
     tree = ET.parse(config_path)
     root = tree.getroot()
     for option in root.findall('.//option'):
-      if option.get('name') == 'hidden-api-checks' and option.get('value') == 'false':
+      if (
+          option.get('name') == 'hidden-api-checks'
+          and option.get('value') == 'false'
+      ):
         return True
   except ET.ParseError:
     logging.warning('Failed to parse XML: %s', config_path)
@@ -347,7 +367,11 @@ def _extract_package_and_runner(apk_path: str) -> Tuple[str, str]:
       if current_tag == 'manifest' and name == 'package':
         package_name = value
       # After finding a line like 'E: instrumentation', we are targeting finding the runner name.
-      elif current_tag == 'instrumentation' and 'android:name' in name and not runner_name:
+      elif (
+          current_tag == 'instrumentation'
+          and 'android:name' in name
+          and not runner_name
+      ):
         runner_name = value
 
       if package_name and runner_name:
@@ -356,14 +380,17 @@ def _extract_package_and_runner(apk_path: str) -> Tuple[str, str]:
   return package_name, runner_name
 
 
-def _get_instrumentation_runner_from_apk(apk_path: str) -> 'InstrumentationTestFastRunner | None':
+def _get_instrumentation_runner_from_apk(
+    apk_path: str,
+) -> 'InstrumentationTestFastRunner | None':
   """Gets an InstrumentationTestFastRunner from an APK.
 
   Args:
       apk_path: The path to the APK file.
 
   Returns:
-      An InstrumentationTestFastRunner instance if successful and valid, None otherwise.
+      An InstrumentationTestFastRunner instance if successful and valid, None
+      otherwise.
   """
   package, runner = _extract_package_and_runner(apk_path)
   if not package or not runner:
@@ -392,7 +419,9 @@ def _group_filters_by_module(test_infos: List) -> dict:
   return module_filters
 
 
-def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str, out_dir: str) -> int:
+def _run_single_module(
+    module_name: str, tf_strings: List[str], primary_abi: str, out_dir: str
+) -> int:
   """Execute fast run for a single module.
 
   Args:
@@ -412,7 +441,8 @@ def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str
   runner = _get_instrumentation_runner_from_apk(apk_path)
   if not runner:
     atest_utils.print_and_log_error(
-        f'Aborted: {module_name} is not an instrumentation test (no runner found).'
+        f'Aborted: {module_name} is not an instrumentation test (no runner'
+        ' found).'
     )
     return ExitCode.TEST_FAILURE
 
@@ -421,7 +451,11 @@ def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str
 
   config_path = _get_config_path(module_name, out_dir, apk_path)
   disable_hidden_api_checks = _is_hidden_api_checks_disabled(config_path)
-  logging.debug('disable_hidden_api_checks for %s: %s', module_name, disable_hidden_api_checks)
+  logging.debug(
+      'disable_hidden_api_checks for %s: %s',
+      module_name,
+      disable_hidden_api_checks,
+  )
 
   test_class = ','.join(dict.fromkeys(tf_strings))
 
@@ -430,7 +464,8 @@ def _run_single_module(module_name: str, tf_strings: List[str], primary_abi: str
         test_class=test_class,
         abi=primary_abi,
         disable_hidden_api_checks=disable_hidden_api_checks,
-        config_path=config_path)
+        config_path=config_path,
+    )
   except subprocess.CalledProcessError as e:
     atest_utils.print_and_log_error(f'Fast run failed for {module_name}: {e}')
     return ExitCode.TEST_FAILURE
@@ -467,9 +502,13 @@ def _get_apk_path(
   logging.debug('apk_path: %s', apk_path)
 
   if not os.path.exists(apk_path):
-    atest_utils.print_and_log_error(
-        f'APK not found for {module_name} at {apk_path}'
-    )
+    if (
+        atest_configs.GLOBAL_ARGS
+        and atest_configs.GLOBAL_ARGS.experimental_fast_run
+    ):
+      atest_utils.print_and_log_error(
+          f'APK not found for {module_name} at {apk_path}'
+      )
     return None
   return apk_path
 
@@ -485,8 +524,11 @@ def _get_config_path(module_name: str, out_dir: str, apk_path: str) -> str:
   Returns:
       The path to the test config file if it exists, None otherwise.
   """
-  config_path = os.path.join(out_dir, 'testcases', module_name, f'{module_name}.config')
+  config_path = os.path.join(
+      out_dir, 'testcases', module_name, f'{module_name}.config'
+  )
   if not os.path.exists(config_path):
-    config_path = os.path.join(os.path.dirname(apk_path), f'{module_name}.config')
+    config_path = os.path.join(
+        os.path.dirname(apk_path), f'{module_name}.config'
+    )
   return config_path
-
