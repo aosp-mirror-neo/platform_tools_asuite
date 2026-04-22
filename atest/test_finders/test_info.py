@@ -187,9 +187,8 @@ class TestInfo:
       return False
 
     if (
-        self.test_finder == 'CONFIG'
-        and not rollout_control.config_minimal_build.is_enabled()
-    ):
+        self.test_finder == 'CONFIG' or self.test_finder == 'PERF_JUNIT_CLASSES'
+    ) and not rollout_control.config_minimal_build.is_enabled():
       return False
 
     if self.test_name in (

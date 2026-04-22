@@ -302,7 +302,7 @@ fast_run_banner_display = RolloutControlledFeature(
 
 config_minimal_build = RolloutControlledFeature(
     name='Minimal build for CONFIG test runner',
-    rollout_percentage=5,
+    rollout_percentage=0,
     env_control_flag='CONFIG_MINIMAL_BUILD',
     feature_id=9,
     print_message=(
