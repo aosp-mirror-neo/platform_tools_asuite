@@ -783,6 +783,7 @@ class _AtestMain:
         self._argv,
         final_args,
     )
+    logging.debug('Atest version: %s', atest_utils.get_atest_version())
 
     self._steps = parse_steps(self._args)
 
