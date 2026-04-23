@@ -166,11 +166,10 @@ static PM_LIST_PACKAGE_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Filter package manager output to figure out if the apk is installed in /data.
 fn apks_from_pm_list_output(stdout: &str) -> HashSet<String> {
-    let package_match = stdout
+    stdout
         .lines()
         .filter_map(|line| PM_LIST_PACKAGE_MATCHER.captures(line).map(|x| x[1].to_string()))
-        .collect();
-    package_match
+        .collect()
 }
 
 impl RealDevice {
