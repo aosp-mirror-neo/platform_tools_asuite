@@ -28,7 +28,9 @@ import xml.etree.ElementTree as ET
 from atest import atest_configs
 from atest import atest_utils
 from atest import constants
+from atest import module_info
 from atest.atest_enum import ExitCode
+from atest.test_finders import test_info
 
 # Example of elements and attributes in aapt dump xmltree` output:
 # E: manifest (line=17)
@@ -120,17 +122,28 @@ class InstrumentationTestFastRunner:
     subprocess.run(cmd, check=True)
 
 
-def is_instrumentation_fast_run_supported(module_name: str) -> bool:
+def is_instrumentation_fast_run_supported(
+    module_name: str, mod_info: module_info.ModuleInfo
+) -> bool:
   """Check if the given module supports fast run mode.
 
   Args:
       module_name: The name of the module.
+      mod_info: A ModuleInfo object which contains module auto test config info.
 
   Returns:
-      True if the package and runner names are successfully extracted
-      and the extracted runner name is not empty.
+      True if the package and runner names are successfully extracted,
+      the extracted runner name is not empty, and the module has an
+      auto-generated test config.
   """
   try:
+    info = mod_info.get_module_info(module_name)
+    if not info:
+      return False
+    auto_test_config = info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
+    if not ('true' in auto_test_config or True in auto_test_config):
+      return False
+
     apk_path = _get_apk_path(module_name)
     if not apk_path:
       return False
@@ -142,12 +155,13 @@ def is_instrumentation_fast_run_supported(module_name: str) -> bool:
 
 
 def partition_test_infos_by_fast_run_support(
-    test_infos: List,
-) -> tuple[List, List]:
+    test_infos: List[test_info.TestInfo], mod_info: module_info.ModuleInfo
+) -> tuple[List[test_info.TestInfo], List[test_info.TestInfo]]:
   """Partitions test infos based on fast run support.
 
   Args:
     test_infos: A sequence of test infos.
+    mod_info: A ModuleInfo object which contains module auto test config info.
 
   Returns:
     A tuple containing two lists:
@@ -157,7 +171,7 @@ def partition_test_infos_by_fast_run_support(
   supported_test_infos = []
   unsupported_test_infos = []
   for t_info in test_infos:
-    if is_instrumentation_fast_run_supported(t_info.test_name):
+    if is_instrumentation_fast_run_supported(t_info.test_name, mod_info):
       supported_test_infos.append(t_info)
     else:
       unsupported_test_infos.append(t_info)
@@ -200,7 +214,7 @@ def install_apk(apk_path: str, module_name: str) -> bool:
     return False
 
 
-def execute(test_infos: List) -> int:
+def execute(test_infos: List[test_info.TestInfo]) -> int:
   """Executes the Fast Run flow for instrumentation tests.
 
   Args:
@@ -398,7 +412,7 @@ def _get_instrumentation_runner_from_apk(
   return InstrumentationTestFastRunner(package, runner)
 
 
-def _group_filters_by_module(test_infos: List) -> dict:
+def _group_filters_by_module(test_infos: List[test_info.TestInfo]) -> dict:
   """Extract and parse filters.
 
   Args:

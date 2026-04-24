@@ -1622,7 +1622,7 @@ class _AtestMain:
       if self._args.experimental_fast_run:
         _, not_supported_test_infos = (
             instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
-                self._test_infos
+                self._test_infos, self._mod_info
             )
         )
         if not_supported_test_infos:
@@ -1650,7 +1650,7 @@ class _AtestMain:
           if self._test_infos:
             supported_test_infos, not_supported_test_infos = (
                 instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
-                    self._test_infos
+                    self._test_infos, self._mod_info
                 )
             )
             if supported_test_infos and not not_supported_test_infos:

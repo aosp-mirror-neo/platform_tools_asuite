@@ -92,10 +92,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_run.return_value = subprocess.CompletedProcess(
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
 
     with mock.patch('os.environ.get', return_value='/path/to/out'), \
          mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
+      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -109,10 +111,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_run.return_value = subprocess.CompletedProcess(
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
 
     with mock.patch('os.environ.get', return_value='/path/to/out'), \
          mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
+      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -124,10 +128,49 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_run.return_value = subprocess.CompletedProcess(
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
 
     with mock.patch('os.environ.get', return_value='/path/to/out'), \
          mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
+      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+
+  def test_is_instrumentation_fast_run_supported_no_mod_info(self):
+    """Test when module info is not found."""
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = None
+    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+
+  def test_is_instrumentation_fast_run_supported_no_auto_config(self):
+    """Test when auto test config is missing."""
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {}
+    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+
+  def test_is_instrumentation_fast_run_supported_auto_config_false(self):
+    """Test when auto test config is false."""
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['false']}
+    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('subprocess.run')
+  def test_is_instrumentation_fast_run_supported_auto_config_bool_true(self, mock_run, _):
+    """Test when auto test config is boolean True."""
+    aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+    mock_run.return_value = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=aapt_output, stderr=''
+    )
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: [True]}
+
+    with mock.patch('os.environ.get', return_value='/path/to/out'), \
+         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
+      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
 
   @mock.patch(
       'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported',
@@ -138,7 +181,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       'module_a': True,
       'module_b': True,
     }
-    mock_supported.side_effect = lambda module: module_supported.get(module, False)
+    mock_supported.side_effect = lambda module, *_: module_supported.get(module, False)
     test_info_a = test_info.TestInfo(
         test_name='module_a',
         test_runner='runner_a',
@@ -159,7 +202,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     expected_unsupported_infos = [test_info_c]
 
     supported_infos, unsupported_infos = (
-        instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(test_infos)
+        instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(test_infos, mock.MagicMock())
     )
 
     self.assertEqual(supported_infos, expected_supported_infos)
@@ -168,8 +211,11 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   @mock.patch('logging.warning')
   def test_is_instrumentation_fast_run_supported_exception(self, mock_log_warning):
     """Test is_instrumentation_fast_run_supported function when an exception is raised."""
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
+
     with mock.patch('atest.instrumentation_test_fast_run._get_apk_path', side_effect=Exception('test error')):
-      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module'))
+      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
       mock_log_warning.assert_called_once()
 
   @mock.patch('subprocess.check_output')
