@@ -995,6 +995,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     """
     if perf_mode.is_perf_test(test_infos=test_infos):
       self.run_cmd_dict['template'] = perf_mode.PERF_TEST_TEMPLATE
+    elif any(
+        'power-performance-tests' in t.compatibility_suites for t in test_infos
+    ):
+      self.run_cmd_dict['template'] = 'template/power-performance-tests-base'
     elif extra_args.get(constants.USE_TF_MIN_BASE_TEMPLATE):
       self.run_cmd_dict['template'] = self._TF_LOCAL_MIN
     else:
