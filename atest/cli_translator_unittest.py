@@ -277,6 +277,21 @@ class CLITranslatorUnittests(unittest.TestCase):
             test_detail2.options, test_info.data[constants.TI_MODULE_ARG]
         )
 
+  def test_disable_prints(self):
+    """Test that disable_prints=True suppresses output."""
+    ctr = cli_t.CLITranslator(disable_prints=True)
+    ctr.fuzzy_search = False
+    capture_output = StringIO()
+    sys.stdout = capture_output
+
+    with mock.patch.object(
+        test_finder_handler, 'get_find_methods_for_test', return_value=[]
+    ):
+      ctr._find_test_infos('dummy_test', None)
+
+    sys.stdout = sys.__stdout__
+    self.assertEqual(capture_output.getvalue(), '')
+
   @mock.patch.object(
       module_finder.ModuleFinder, 'get_fuzzy_searching_results', autospec=True
   )

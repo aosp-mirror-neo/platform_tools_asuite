@@ -1209,6 +1209,22 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_queue.put.assert_called_once_with(ExitCode.DEVICE_NOT_FOUND)
     mock_kill.assert_called_once_with(1234, signal.SIGINT)
 
+  @mock.patch('os.kill')
+  @mock.patch('os.getppid', return_value=1234)
+  @mock.patch.object(atest_main._AtestMain, '_perform_early_device_check')
+  def test_async_early_device_check_eof_error(
+      self, mock_perform, _mock_getppid, mock_kill
+  ):
+    """Tests that async check fails silently when raising EOFError."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    mock_queue = mock.MagicMock()
+    mock_perform.side_effect = EOFError()
+
+    pseudo_atest_main._async_early_device_check(mock_queue)
+
+    mock_queue.put.assert_not_called()
+    mock_kill.assert_not_called()
+
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=True
   )

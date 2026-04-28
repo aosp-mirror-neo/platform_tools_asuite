@@ -97,6 +97,7 @@ class CLITranslator:
       print_cache_msg=True,
       host=False,
       indexing_thread: threading.Thread = None,
+      disable_prints=False,
   ):
     """CLITranslator constructor.
 
@@ -106,11 +107,13 @@ class CLITranslator:
           True will print message while False won't print.
         host: Boolean of args.host.
         indexing_thread: Thread of indexing.
+        disable_prints: Boolean to disable prints.
     """
     self.mod_info = mod_info
     self.root_dir = os.getenv(constants.ANDROID_BUILD_TOP, os.sep)
     self._host = host
     self.enable_file_patterns = False
+    self.disable_prints = disable_prints
     self.msg = ''
     if print_cache_msg:
       self.msg = (
@@ -221,13 +224,15 @@ class CLITranslator:
               t_info.add_build_target(dep)
           test_infos.append(t_info)
         test_found = True
-        print(f"Found '{atest_utils.mark_green(test)}' as {finder_info}")
+        if not self.disable_prints:
+          print(f"Found '{atest_utils.mark_green(test)}' as {finder_info}")
         if finder_info == CACHE_FINDER and test_infos:
           test_finders.append(test_infos[0].test_finder)
         test_finders.append(finder_info)
         break
     if not test_found:
-      print(f'No test found for: {atest_utils.mark_red(test)}')
+      if not self.disable_prints:
+        print(f'No test found for: {atest_utils.mark_red(test)}')
       if self.fuzzy_search:
         f_results = self._fuzzy_search_and_msg(test, find_test_err_msg)
         if f_results:
@@ -247,7 +252,7 @@ class CLITranslator:
     # non-test_mapping tests.
     if test_infos and not tm_test_detail:
       atest_utils.update_test_info_cache(test, test_infos)
-      if self.msg:
+      if self.msg and not self.disable_prints:
         print(self.msg)
     return test_infos
 

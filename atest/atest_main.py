@@ -1527,8 +1527,15 @@ class _AtestMain:
         print_cache_msg=False,
         host=self._args.host,
         indexing_thread=None,
+        disable_prints=True,
     )
-    temp_test_infos = translator.translate(self._args)
+    try:
+      temp_test_infos = translator.translate(self._args)
+    except EOFError:
+      logging.debug(
+          'Ambiguous test reference during early device check. Deferring.'
+      )
+      return None
 
     if not temp_test_infos:
       logging.debug(
@@ -1558,6 +1565,8 @@ class _AtestMain:
     except SystemExit as e:
       queue.put(e.code)
       os.kill(os.getppid(), signal.SIGINT)
+    except Exception:
+      pass
 
   def _run_all_steps(self) -> int:
     """Executes the atest script.
