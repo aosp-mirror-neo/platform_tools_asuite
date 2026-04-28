@@ -142,6 +142,29 @@ class RolloutControlledFeatureUnittests(unittest.TestCase):
       ]
       self.mock_hash_obj.update.assert_has_calls(update_calls)
 
+  def test_is_enabled_cider_terminal_disabled_by_default(self):
+    feature = rollout_control.RolloutControlledFeature(
+        name='test',
+        rollout_percentage=100,
+        env_control_flag='ROLLING_TF_SUBPROCESS_OUTPUT',
+        disabled_condition=lambda: os.getenv('TERM_PROGRAM') == 'cider',
+    )
+    with mock.patch.dict(os.environ, {'TERM_PROGRAM': 'cider'}):
+      self.assertFalse(feature.is_enabled(self._TEST_USERNAME))
+
+  def test_is_enabled_cider_terminal_explicitly_enabled(self):
+    feature = rollout_control.RolloutControlledFeature(
+        name='test',
+        rollout_percentage=100,
+        env_control_flag='ROLLING_TF_SUBPROCESS_OUTPUT',
+        disabled_condition=lambda: os.getenv('TERM_PROGRAM') == 'cider',
+    )
+    with mock.patch.dict(
+        os.environ,
+        {'TERM_PROGRAM': 'cider', 'ROLLING_TF_SUBPROCESS_OUTPUT': 'true'},
+    ):
+      self.assertTrue(feature.is_enabled(self._TEST_USERNAME))
+
 
 if __name__ == '__main__':
   unittest.main()
