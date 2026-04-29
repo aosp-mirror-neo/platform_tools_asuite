@@ -24,6 +24,7 @@ import importlib.resources
 import logging
 import os
 import pathlib
+import typing
 from atest import atest_enum
 from atest import atest_utils
 from atest import constants
@@ -95,6 +96,7 @@ class RolloutControlledFeature:
       owners: list[str] | None = None,
       print_message: str | None = None,
       randomization_type: _RandomizationType = _RandomizationType.BY_USER,
+      disabled_condition: typing.Callable[[], bool] | None = None,
   ):
     """Initializes the object.
 
@@ -113,6 +115,9 @@ class RolloutControlledFeature:
           enabled for the user.
         randomization_type: The type of random selection for the feature rollout
           control.
+        disabled_condition: An optional callable that, when evaluating to True,
+          disables the feature by default. This is still overridden by
+          explicitly setting the environment control flag.
     """
     if rollout_percentage < 0 or rollout_percentage > 100:
       raise ValueError(
@@ -132,6 +137,7 @@ class RolloutControlledFeature:
     self._owners = owners
     self._print_message = print_message
     self._randomization_type = randomization_type
+    self._disabled_condition = disabled_condition
 
   def _check_env_control_flag(self) -> bool | None:
     """Checks the environment variable to override the feature enablement.
@@ -212,6 +218,13 @@ class RolloutControlledFeature:
         )
       return override_flag_value
 
+    if self._disabled_condition and self._disabled_condition():
+      logging.debug(
+          'Feature %s is disabled because disabled condition was met.',
+          self._name,
+      )
+      return False
+
     is_enabled = self._is_enabled_for_user(username)
 
     logging.debug(
@@ -239,6 +252,7 @@ rolling_tf_subprocess_output = RolloutControlledFeature(
     env_control_flag='ROLLING_TF_SUBPROCESS_OUTPUT',
     feature_id=2,
     print_message='Rolling subprocess output feature is enabled.',
+    disabled_condition=lambda: os.getenv('TERM_PROGRAM') == 'cider',
 )
 
 tf_preparer_incremental_setup = RolloutControlledFeature(
