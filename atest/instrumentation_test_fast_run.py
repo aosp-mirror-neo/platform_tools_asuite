@@ -19,11 +19,12 @@ overhead of TradeFed. It parses APK manifests to discover package and runner
 names, and manages device interactions like APK installation and test execution.
 """
 
+from dataclasses import dataclass
 import logging
 import os
 import re
 import subprocess
-from typing import List, Tuple
+from typing import Any, List, Tuple
 import xml.etree.ElementTree as ET
 from atest import atest_configs
 from atest import atest_utils
@@ -59,6 +60,18 @@ _XMLTREE_ATTR = re.compile(
     r'^\s*A: ([\w:.-]+)(?:\(0x[0-9a-f]+\))?=(?:\(type 0x[0-9a-f]+\))?(.*?)(?:'
     r' \(Raw: .*\))?$'
 )
+_TEST_FILE_NAME_OPTION = 'test-file-name'
+_CLEANUP_APKS_OPTION = 'cleanup-apks'
+_INSTALL_ARG_OPTION = 'install-arg'
+
+
+@dataclass
+class TestAppInstallSetupInfo:
+  """Test app install information parsed from AndroidTest.xml."""
+
+  cleanup_apks: bool
+  install_args: List[str]
+  test_file_name: str
 
 
 class InstrumentationTestFastRunner:
@@ -122,6 +135,91 @@ class InstrumentationTestFastRunner:
     subprocess.run(cmd, check=True)
 
 
+# TODO: b/497934205 - Extend the logic of getting AndroidTest.xml infos.
+def parse_android_test_manifest_infos(
+    manifest_path: str,
+) -> Tuple[List[Any], bool]:
+  """Parse AndroidTest.xml info for APK installation and test run.
+
+  Args:
+    manifest_path: The path relative to Android Build Top of `AndroidTest.xml`
+      manifest file.
+
+  Returns:
+    A tuple of manifest infos (if any), and whether the `AndroidTest.xml` can be
+    regarded as fast run mode supported.
+  """
+  if not os.path.exists(manifest_path):
+    return ([], False)
+  try:
+    root = ET.parse(manifest_path).getroot()
+    if root.tag != 'configuration':
+      return ([], False)
+
+    preparers = root.findall('target_preparer')
+    if not preparers:
+      return ([], True)
+    if len(preparers) > 1:
+      return ([], False)
+
+    # At this moment, only `SuiteApkInstaller` and `TestAppInstallSetup` are
+    # fast run mode supported.
+    preparer_class = preparers[0].get('class')
+    if (
+        preparer_class
+        != 'com.android.tradefed.targetprep.suite.SuiteApkInstaller'
+        and preparer_class
+        != 'com.android.tradefed.targetprep.TestAppInstallSetup'
+    ):
+      return ([], False)
+
+    option_names = [o.get('name') for o in preparers[0].findall('option')]
+    for name in option_names:
+      if name not in [
+          _INSTALL_ARG_OPTION,
+          _TEST_FILE_NAME_OPTION,
+          _CLEANUP_APKS_OPTION,
+      ]:
+        return ([], False)
+
+    # These two options are not expected to contain more than one value.
+    if (
+        option_names.count(_TEST_FILE_NAME_OPTION) > 1
+        or option_names.count(_CLEANUP_APKS_OPTION) > 1
+    ):
+      return ([], False)
+
+    cleanup_apks = False
+    test_file_name = None
+    install_args = []
+    for option in preparers[0].findall('option'):
+      name = option.get('name')
+      value = option.get('value', '')
+      if name == _CLEANUP_APKS_OPTION:
+        cleanup_apks = value.lower() == 'true'
+      elif name == _TEST_FILE_NAME_OPTION:
+        test_file_name = value
+      elif name == _INSTALL_ARG_OPTION:
+        install_args.append(value)
+
+    if not test_file_name:
+      return ([], False)
+
+    return (
+        [
+            TestAppInstallSetupInfo(
+                cleanup_apks=cleanup_apks,
+                test_file_name=test_file_name,
+                install_args=install_args,
+            )
+        ],
+        True,
+    )
+
+  except (ET.ParseError, IOError):
+    return ([], False)
+
+
 def is_instrumentation_fast_run_supported(
     module_name: str, mod_info: module_info.ModuleInfo
 ) -> bool:
@@ -142,6 +240,22 @@ def is_instrumentation_fast_run_supported(
       return False
     auto_test_config = info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
     if not ('true' in auto_test_config or True in auto_test_config):
+      test_configs = info.get(constants.MODULE_TEST_CONFIG, [])
+      if not test_configs or len(test_configs) > 1:
+        return False
+
+      full_manifest_path = os.path.join(
+          os.environ.get(constants.ANDROID_BUILD_TOP, ''), test_configs[0]
+      )
+      manifest_infos, supported = parse_android_test_manifest_infos(
+          full_manifest_path
+      )
+      if not supported:
+        return False
+
+      # TODO: b/497934205 - After the info extracted from AndroidTest.xml is
+      # fully leveraged in APK installation and test run, remove this statement
+      # and TODO.
       return False
 
     apk_path = _get_apk_path(module_name)

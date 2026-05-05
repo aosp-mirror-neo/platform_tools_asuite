@@ -455,6 +455,231 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     self.assertCountEqual(result['my_test_module'], ['com.example.TestClass1#method1', 'com.example.TestClass2'])
     self.assertCountEqual(result['another_test_module'], ['com.example.TestClass3#method2', 'com.example.TestClass3#method3'])
 
+  def test_parse_android_test_manifest_infos_file_not_exist(self):
+    """Test parse_android_test_manifest_infos when file doesn't exist."""
+    self.assertEqual(
+        ([], False),
+        instrumentation_test_fast_run.parse_android_test_manifest_infos(
+            '/non/existent/path'
+        ),
+    )
+
+  def test_parse_android_test_manifest_infos_invalid_xml(self):
+    """Test parse_android_test_manifest_infos with invalid XML."""
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<invalid')
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_wrong_root_tag(self):
+    """Test parse_android_test_manifest_infos with wrong root tag."""
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<not-configuration></not-configuration>')
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_no_preparer(self):
+    """Test parse_android_test_manifest_infos with no target_preparer."""
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write('<configuration></configuration>')
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], True),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_multiple_preparers(self):
+    """Test parse_android_test_manifest_infos with multiple target_preparers."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="test-file-name" value="test.apk" />
+      </target_preparer>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="test-file-name" value="test2.apk" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_unsupported_preparer_class(self):
+    """Test parse_android_test_manifest_infos with unsupported preparer class."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.DeviceSetup">
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_unsupported_option(self):
+    """Test parse_android_test_manifest_infos with unsupported option."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="test-file-name" value="test.apk" />
+        <option name="force-install-mode" value="true" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_duplicate_test_file_name(self):
+    """Test parse_android_test_manifest_infos with multiple test-file-name options."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="test-file-name" value="test1.apk" />
+        <option name="test-file-name" value="test2.apk" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_missing_test_file_name(self):
+    """Test parse_android_test_manifest_infos missing test-file-name option."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="cleanup-apks" value="true" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      self.assertEqual(
+          ([], False),
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          ),
+      )
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_success_suite_apk_installer(self):
+    """Test parse_android_test_manifest_infos success with SuiteApkInstaller."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
+        <option name="test-file-name" value="test.apk" />
+        <option name="cleanup-apks" value="true" />
+        <option name="install-arg" value="-g" />
+        <option name="install-arg" value="-t" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      infos, supported = (
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          )
+      )
+      self.assertTrue(supported)
+      self.assertEqual(len(infos), 1)
+      self.assertEqual(infos[0].test_file_name, 'test.apk')
+      self.assertTrue(infos[0].cleanup_apks)
+      self.assertEqual(infos[0].install_args, ['-g', '-t'])
+    finally:
+      os.unlink(f_path)
+
+  def test_parse_android_test_manifest_infos_success_test_app_install_setup(
+      self,
+  ):
+    """Test parse_android_test_manifest_infos success with TestAppInstallSetup."""
+    content = """
+    <configuration>
+      <target_preparer class="com.android.tradefed.targetprep.TestAppInstallSetup">
+        <option name="test-file-name" value="test_setup.apk" />
+      </target_preparer>
+    </configuration>
+    """
+    with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+      f.write(content)
+      f_path = f.name
+    try:
+      infos, supported = (
+          instrumentation_test_fast_run.parse_android_test_manifest_infos(
+              f_path
+          )
+      )
+      self.assertTrue(supported)
+      self.assertEqual(len(infos), 1)
+      self.assertEqual(infos[0].test_file_name, 'test_setup.apk')
+      self.assertFalse(infos[0].cleanup_apks)
+      self.assertEqual(infos[0].install_args, [])
+    finally:
+      os.unlink(f_path)
+
 
 if __name__ == '__main__':
   unittest.main()
