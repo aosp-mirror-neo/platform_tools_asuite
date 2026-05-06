@@ -214,6 +214,8 @@ class ResultReporter:
       test_runner_base.ASSUMPTION_FAILED: constants.MAGENTA,
   }
 
+  is_background_upload = False
+
   def __init__(
       self,
       silent=False,

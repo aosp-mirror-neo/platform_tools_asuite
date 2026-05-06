@@ -490,6 +490,15 @@ class AtestExecutionInfo:
     bug_report_url = self._create_bug_report_url()
     if bug_report_url:
       print(atest_utils.mark_magenta(f'Report an issue: {bug_report_url}'))
+
+    for reporter in AtestExecutionInfo.result_reporters:
+      if reporter.test_result_link and reporter.is_background_upload:
+        print(
+            'Test Results are being uploaded to %s in the background.'
+            % atest_utils.mark_green(reporter.test_result_link)
+        )
+        break
+
     print()
 
     # Do not send stacktrace with send_exit_event when exit code is not
