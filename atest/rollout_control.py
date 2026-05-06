@@ -301,7 +301,7 @@ early_device_check = RolloutControlledFeature(
 background_result_upload = RolloutControlledFeature(
     name='Background result upload',
     owners=['asaidak@google.com'] + _get_atest_owners(),
-    rollout_percentage=0,
+    rollout_percentage=10,
     env_control_flag='BACKGROUND_RESULT_UPLOAD',
     feature_id=8,
 )
