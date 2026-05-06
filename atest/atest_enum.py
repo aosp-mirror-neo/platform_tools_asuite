@@ -162,7 +162,9 @@ class DetectType(IntEnum):
   EARLY_DEVICE_CHECK_CACHE_STAT = 75
   # Auto remove stale jars and attempt to fix unknown targets.
   AUTO_REMOVE_STALE_JARS = 76
-  # Next expansion: 77
+  # Whether the test manifest has APK installer as its target preparer
+  HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER = 77
+  # Next expansion: 78
 
 
 @unique

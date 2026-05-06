@@ -30,7 +30,9 @@ from atest import atest_configs
 from atest import atest_utils
 from atest import constants
 from atest import module_info
+from atest.atest_enum import DetectType
 from atest.atest_enum import ExitCode
+from atest.metrics import metrics
 from atest.test_finders import test_info
 
 # Example of elements and attributes in aapt dump xmltree` output:
@@ -205,6 +207,10 @@ def parse_android_test_manifest_infos(
     if not test_file_name:
       return ([], False)
 
+    metrics.LocalDetectEvent(
+        detect_type=DetectType.HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER,
+        result=1,
+    )
     return (
         [
             TestAppInstallSetupInfo(

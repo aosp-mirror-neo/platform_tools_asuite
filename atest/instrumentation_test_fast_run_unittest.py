@@ -43,16 +43,24 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk(
+        '/path/to/apk'
+    )
 
     self.assertIsNotNone(runner)
     self.assertEqual(runner.target_package, 'com.example.android.test')
-    self.assertEqual(runner.test_runner, 'androidx.test.runner.AndroidJUnitRunner')
+    self.assertEqual(
+        runner.test_runner, 'androidx.test.runner.AndroidJUnitRunner'
+    )
 
   def test_from_apk_file_not_exist(self):
     """Test from_apk when file does not exist."""
     with mock.patch('os.path.exists', return_value=False):
-      runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/non/existent/apk')
+      runner = (
+          instrumentation_test_fast_run._get_instrumentation_runner_from_apk(
+              '/non/existent/apk'
+          )
+      )
       self.assertIsNone(runner)
 
   @mock.patch('os.path.exists', return_value=True)
@@ -60,7 +68,9 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   def test_from_apk_aapt_fail(self, mock_run, _):
     """Test from_apk when aapt fails."""
     mock_run.side_effect = subprocess.CalledProcessError(1, 'aapt')
-    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk(
+        '/path/to/apk'
+    )
     self.assertIsNone(runner)
 
   @mock.patch('os.path.exists', return_value=True)
@@ -76,7 +86,9 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
 
-    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk('/path/to/apk')
+    runner = instrumentation_test_fast_run._get_instrumentation_runner_from_apk(
+        '/path/to/apk'
+    )
 
     self.assertIsNotNone(runner)
 
@@ -93,15 +105,25 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['true']
+    }
 
-    with mock.patch('os.environ.get', return_value='/path/to/out'), \
-         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), mock.patch(
+        'atest.instrumentation_test_fast_run._get_primary_abi',
+        return_value='arm64-v8a',
+    ):
+      self.assertTrue(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              'my_test_module', mock_mod_info
+          )
+      )
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
-  def test_is_instrumentation_fast_run_supported_no_runner_keyword(self, mock_run, _):
+  def test_is_instrumentation_fast_run_supported_no_runner_keyword(
+      self, mock_run, _
+  ):
     """Test is_instrumentation_fast_run_supported function."""
     aapt_output = """E: manifest (line=1)
   A: package="com.example.android.test"
@@ -112,11 +134,19 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['true']
+    }
 
-    with mock.patch('os.environ.get', return_value='/path/to/out'), \
-         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), mock.patch(
+        'atest.instrumentation_test_fast_run._get_primary_abi',
+        return_value='arm64-v8a',
+    ):
+      self.assertTrue(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              'my_test_module', mock_mod_info
+          )
+      )
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
@@ -129,33 +159,57 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['true']
+    }
 
-    with mock.patch('os.environ.get', return_value='/path/to/out'), \
-         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), mock.patch(
+        'atest.instrumentation_test_fast_run._get_primary_abi',
+        return_value='arm64-v8a',
+    ):
+      self.assertFalse(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              'my_test_module', mock_mod_info
+          )
+      )
 
   def test_is_instrumentation_fast_run_supported_no_mod_info(self):
     """Test when module info is not found."""
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = None
-    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    self.assertFalse(
+        instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+            'my_test_module', mock_mod_info
+        )
+    )
 
   def test_is_instrumentation_fast_run_supported_no_auto_config(self):
     """Test when auto test config is missing."""
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = {}
-    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    self.assertFalse(
+        instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+            'my_test_module', mock_mod_info
+        )
+    )
 
   def test_is_instrumentation_fast_run_supported_auto_config_false(self):
     """Test when auto test config is false."""
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['false']}
-    self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['false']
+    }
+    self.assertFalse(
+        instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+            'my_test_module', mock_mod_info
+        )
+    )
 
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('subprocess.run')
-  def test_is_instrumentation_fast_run_supported_auto_config_bool_true(self, mock_run, _):
+  def test_is_instrumentation_fast_run_supported_auto_config_bool_true(
+      self, mock_run, _
+  ):
     """Test when auto test config is boolean True."""
     aapt_output = """E: manifest (line=1)
   A: package="com.example.android.test"
@@ -166,22 +220,34 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         args=[], returncode=0, stdout=aapt_output, stderr=''
     )
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: [True]}
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: [True]
+    }
 
-    with mock.patch('os.environ.get', return_value='/path/to/out'), \
-         mock.patch('atest.instrumentation_test_fast_run._get_primary_abi', return_value='arm64-v8a'):
-      self.assertTrue(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    with mock.patch('os.environ.get', return_value='/path/to/out'), mock.patch(
+        'atest.instrumentation_test_fast_run._get_primary_abi',
+        return_value='arm64-v8a',
+    ):
+      self.assertTrue(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              'my_test_module', mock_mod_info
+          )
+      )
 
   @mock.patch(
       'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported',
-      autospec=True
+      autospec=True,
   )
-  def test_partition_test_infos_by_fast_run_support_correctly_categorized(self, mock_supported):
+  def test_partition_test_infos_by_fast_run_support_correctly_categorized(
+      self, mock_supported
+  ):
     module_supported = {
-      'module_a': True,
-      'module_b': True,
+        'module_a': True,
+        'module_b': True,
     }
-    mock_supported.side_effect = lambda module, *_: module_supported.get(module, False)
+    mock_supported.side_effect = lambda module, *_: module_supported.get(
+        module, False
+    )
     test_info_a = test_info.TestInfo(
         test_name='module_a',
         test_runner='runner_a',
@@ -202,20 +268,33 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     expected_unsupported_infos = [test_info_c]
 
     supported_infos, unsupported_infos = (
-        instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(test_infos, mock.MagicMock())
+        instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
+            test_infos, mock.MagicMock()
+        )
     )
 
     self.assertEqual(supported_infos, expected_supported_infos)
     self.assertEqual(unsupported_infos, expected_unsupported_infos)
 
   @mock.patch('logging.warning')
-  def test_is_instrumentation_fast_run_supported_exception(self, mock_log_warning):
+  def test_is_instrumentation_fast_run_supported_exception(
+      self, mock_log_warning
+  ):
     """Test is_instrumentation_fast_run_supported function when an exception is raised."""
     mock_mod_info = mock.MagicMock()
-    mock_mod_info.get_module_info.return_value = {constants.MODULE_AUTO_TEST_CONFIG: ['true']}
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['true']
+    }
 
-    with mock.patch('atest.instrumentation_test_fast_run._get_apk_path', side_effect=Exception('test error')):
-      self.assertFalse(instrumentation_test_fast_run.is_instrumentation_fast_run_supported('my_test_module', mock_mod_info))
+    with mock.patch(
+        'atest.instrumentation_test_fast_run._get_apk_path',
+        side_effect=Exception('test error'),
+    ):
+      self.assertFalse(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              'my_test_module', mock_mod_info
+          )
+      )
       mock_log_warning.assert_called_once()
 
   @mock.patch('subprocess.check_output')
@@ -240,100 +319,164 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     self.assertEqual(user, '10')
 
   @mock.patch('atest.atest_utils.colorful_print')
-  @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_current_android_user',
+      return_value='10',
+  )
   @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
   @mock.patch('subprocess.run')
   def test_install_apk(self, mock_run, mock_get_abi, mock_get_user, mock_print):
     """Test install_apk."""
     mock_get_abi.return_value = 'arm64-v8a'
 
-    success = instrumentation_test_fast_run.install_apk('/path/to/apk', 'module1')
+    success = instrumentation_test_fast_run.install_apk(
+        '/path/to/apk', 'module1'
+    )
 
     expected_cmd = [
-        'adb', 'install', '--user', '10', '-t', '-g',
-        '--abi', 'arm64-v8a',
-        '--bypass-low-target-sdk-block', '/path/to/apk'
+        'adb',
+        'install',
+        '--user',
+        '10',
+        '-t',
+        '-g',
+        '--abi',
+        'arm64-v8a',
+        '--bypass-low-target-sdk-block',
+        '/path/to/apk',
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
     self.assertTrue(success)
 
   @mock.patch('atest.atest_utils.colorful_print')
-  @mock.patch('atest.instrumentation_test_fast_run._get_current_android_user', return_value='10')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_current_android_user',
+      return_value='10',
+  )
   @mock.patch('atest.instrumentation_test_fast_run._get_primary_abi')
   @mock.patch('subprocess.run')
-  def test_install_apk_no_abis(self, mock_run, mock_get_abi, mock_get_user, mock_print):
+  def test_install_apk_no_abis(
+      self, mock_run, mock_get_abi, mock_get_user, mock_print
+  ):
     """Test install_apk when no ABIs are returned."""
     mock_get_abi.return_value = None
 
-    success = instrumentation_test_fast_run.install_apk('/path/to/apk', 'module1')
+    success = instrumentation_test_fast_run.install_apk(
+        '/path/to/apk', 'module1'
+    )
 
     expected_cmd = [
-        'adb', 'install', '--user', '10', '-t', '-g',
-        '--bypass-low-target-sdk-block', '/path/to/apk'
+        'adb',
+        'install',
+        '--user',
+        '10',
+        '-t',
+        '-g',
+        '--bypass-low-target-sdk-block',
+        '/path/to/apk',
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
     self.assertTrue(success)
 
   def test__is_hidden_api_checks_disabled(self):
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
-      f.write('<configuration><option name="hidden-api-checks" value="false"/></configuration>')
+      f.write(
+          '<configuration><option name="hidden-api-checks"'
+          ' value="false"/></configuration>'
+      )
       f_path = f.name
     try:
-      self.assertTrue(instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path))
+      self.assertTrue(
+          instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path)
+      )
     finally:
       os.unlink(f_path)
 
   def test__is_hidden_api_checks_disabled_false(self):
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
-      f.write('<configuration><option name="hidden-api-checks" value="true"/></configuration>')
+      f.write(
+          '<configuration><option name="hidden-api-checks"'
+          ' value="true"/></configuration>'
+      )
       f_path = f.name
     try:
-      self.assertFalse(instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path))
+      self.assertFalse(
+          instrumentation_test_fast_run._is_hidden_api_checks_disabled(f_path)
+      )
     finally:
       os.unlink(f_path)
 
   def test__get_not_annotations_from_config(self):
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
-      f.write('<configuration><option name="not-annotation" value="org.junit.Ignore"/></configuration>')
+      f.write(
+          '<configuration><option name="not-annotation"'
+          ' value="org.junit.Ignore"/></configuration>'
+      )
       f_path = f.name
     try:
-      self.assertEqual(['org.junit.Ignore'], instrumentation_test_fast_run._get_not_annotations_from_config(f_path))
+      self.assertEqual(
+          ['org.junit.Ignore'],
+          instrumentation_test_fast_run._get_not_annotations_from_config(
+              f_path
+          ),
+      )
     finally:
       os.unlink(f_path)
 
-  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
+  )
   @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
   def test_run(self, mock_run, mock_get_annotations):
     mock_get_annotations.return_value = ['com.example.Annotation3']
 
-    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
+        'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
+    )
 
     runner.run(
         test_class='com.android.test.MyClass',
         abi='arm64-v8a',
         disable_hidden_api_checks=True,
-        config_path='/path/to/config.xml'
+        config_path='/path/to/config.xml',
     )
 
     expected_cmd = [
-        'adb', 'shell', 'am', 'instrument', '-w',
+        'adb',
+        'shell',
+        'am',
+        'instrument',
+        '-w',
         '-r',
         '--no-hidden-api-checks',
-        '--abi', 'arm64-v8a',
-        '-e', 'newRunListenerMode', 'true',
-        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore,com.example.Annotation3',
-        '-e', 'timeout_msec', '300000',
-        '-e', 'class', 'com.android.test.MyClass',
-        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+        '--abi',
+        'arm64-v8a',
+        '-e',
+        'newRunListenerMode',
+        'true',
+        '-e',
+        'notAnnotation',
+        'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore,com.example.Annotation3',
+        '-e',
+        'timeout_msec',
+        '300000',
+        '-e',
+        'class',
+        'com.android.test.MyClass',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
 
-  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
+  )
   @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
   def test_run_empty_test_class(self, mock_run, mock_get_annotations):
     mock_get_annotations.return_value = []
 
-    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
+        'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
+    )
 
     runner.run(
         test_class='',
@@ -342,23 +485,38 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     )
 
     expected_cmd = [
-        'adb', 'shell', 'am', 'instrument', '-w',
+        'adb',
+        'shell',
+        'am',
+        'instrument',
+        '-w',
         '-r',
         '--no-hidden-api-checks',
-        '--abi', 'arm64-v8a',
-        '-e', 'newRunListenerMode', 'true',
-        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
-        '-e', 'timeout_msec', '300000',
-        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+        '--abi',
+        'arm64-v8a',
+        '-e',
+        'newRunListenerMode',
+        'true',
+        '-e',
+        'notAnnotation',
+        'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
+        '-e',
+        'timeout_msec',
+        '300000',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
 
-  @mock.patch('atest.instrumentation_test_fast_run._get_not_annotations_from_config')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
+  )
   @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
   def test_run_with_test_regex(self, mock_run, mock_get_annotations):
     mock_get_annotations.return_value = []
 
-    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner('com.android.test', 'androidx.test.runner.AndroidJUnitRunner')
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
+        'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
+    )
 
     runner.run(
         test_class='com.android.test.MyClass#myTestMethod*',
@@ -367,15 +525,28 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     )
 
     expected_cmd = [
-        'adb', 'shell', 'am', 'instrument', '-w',
+        'adb',
+        'shell',
+        'am',
+        'instrument',
+        '-w',
         '-r',
         '--no-hidden-api-checks',
-        '--abi', 'arm64-v8a',
-        '-e', 'newRunListenerMode', 'true',
-        '-e', 'notAnnotation', 'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
-        '-e', 'timeout_msec', '300000',
-        '-e', 'tests_regex', 'com.android.test.MyClass#myTestMethod*',
-        'com.android.test/androidx.test.runner.AndroidJUnitRunner'
+        '--abi',
+        'arm64-v8a',
+        '-e',
+        'newRunListenerMode',
+        'true',
+        '-e',
+        'notAnnotation',
+        'com.android.compatibility.common.util.PreviewOnly,org.junit.Ignore',
+        '-e',
+        'timeout_msec',
+        '300000',
+        '-e',
+        'tests_regex',
+        'com.android.test.MyClass#myTestMethod*',
+        'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
     mock_run.assert_called_once_with(expected_cmd, check=True)
 
@@ -411,10 +582,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_runner='my_runner',
         build_targets={'my_target'},
         data={
-            constants.TI_FILTER: frozenset([
-                test_info.TestFilter('com.example.TestClass', frozenset())
-            ])
-        }
+            constants.TI_FILTER: frozenset(
+                [test_info.TestFilter('com.example.TestClass', frozenset())]
+            )
+        },
     )
     mock_flatten.return_value = [info]
 
@@ -432,10 +603,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         build_targets={'my_target'},
         data={
             constants.TI_FILTER: frozenset([
-                test_info.TestFilter('com.example.TestClass1', frozenset(['method1'])),
-                test_info.TestFilter('com.example.TestClass2', frozenset())
+                test_info.TestFilter(
+                    'com.example.TestClass1', frozenset(['method1'])
+                ),
+                test_info.TestFilter('com.example.TestClass2', frozenset()),
             ])
-        }
+        },
     )
     info2 = test_info.TestInfo(
         test_name='another_test_module',
@@ -443,19 +616,34 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         build_targets={'another_target'},
         data={
             constants.TI_FILTER: frozenset([
-                test_info.TestFilter('com.example.TestClass3', frozenset(['method2', 'method3']))
+                test_info.TestFilter(
+                    'com.example.TestClass3', frozenset(['method2', 'method3'])
+                )
             ])
-        }
+        },
     )
     mock_flatten.return_value = [info1, info2]
 
-    result = instrumentation_test_fast_run._group_filters_by_module([info1, info2])
+    result = instrumentation_test_fast_run._group_filters_by_module(
+        [info1, info2]
+    )
 
-    self.assertEqual(sorted(result.keys()), ['another_test_module', 'my_test_module'])
-    self.assertCountEqual(result['my_test_module'], ['com.example.TestClass1#method1', 'com.example.TestClass2'])
-    self.assertCountEqual(result['another_test_module'], ['com.example.TestClass3#method2', 'com.example.TestClass3#method3'])
+    self.assertEqual(
+        sorted(result.keys()), ['another_test_module', 'my_test_module']
+    )
+    self.assertCountEqual(
+        result['my_test_module'],
+        ['com.example.TestClass1#method1', 'com.example.TestClass2'],
+    )
+    self.assertCountEqual(
+        result['another_test_module'],
+        ['com.example.TestClass3#method2', 'com.example.TestClass3#method3'],
+    )
 
-  def test_parse_android_test_manifest_infos_file_not_exist(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_file_not_exist(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos when file doesn't exist."""
     self.assertEqual(
         ([], False),
@@ -463,8 +651,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
             '/non/existent/path'
         ),
     )
+    mock_local_detect_event.assert_not_called()
 
-  def test_parse_android_test_manifest_infos_invalid_xml(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_invalid_xml(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with invalid XML."""
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
       f.write('<invalid')
@@ -476,10 +668,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_wrong_root_tag(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_wrong_root_tag(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with wrong root tag."""
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
       f.write('<not-configuration></not-configuration>')
@@ -491,10 +687,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_no_preparer(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_no_preparer(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with no target_preparer."""
     with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
       f.write('<configuration></configuration>')
@@ -506,10 +706,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_multiple_preparers(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_multiple_preparers(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with multiple target_preparers."""
     content = """
     <configuration>
@@ -531,10 +735,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_unsupported_preparer_class(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_unsupported_preparer_class(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with unsupported preparer class."""
     content = """
     <configuration>
@@ -552,10 +760,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_unsupported_option(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_unsupported_option(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with unsupported option."""
     content = """
     <configuration>
@@ -575,10 +787,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_duplicate_test_file_name(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_duplicate_test_file_name(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos with multiple test-file-name options."""
     content = """
     <configuration>
@@ -598,10 +814,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_missing_test_file_name(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_missing_test_file_name(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos missing test-file-name option."""
     content = """
     <configuration>
@@ -620,10 +840,14 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               f_path
           ),
       )
+      mock_local_detect_event.assert_not_called()
     finally:
       os.unlink(f_path)
 
-  def test_parse_android_test_manifest_infos_success_suite_apk_installer(self):
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
+  def test_parse_android_test_manifest_infos_success_suite_apk_installer(
+      self, mock_local_detect_event
+  ):
     """Test parse_android_test_manifest_infos success with SuiteApkInstaller."""
     content = """
     <configuration>
@@ -649,11 +873,13 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       self.assertEqual(infos[0].test_file_name, 'test.apk')
       self.assertTrue(infos[0].cleanup_apks)
       self.assertEqual(infos[0].install_args, ['-g', '-t'])
+      mock_local_detect_event.assert_called_once()
     finally:
       os.unlink(f_path)
 
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
   def test_parse_android_test_manifest_infos_success_test_app_install_setup(
-      self,
+      self, mock_local_detect_event
   ):
     """Test parse_android_test_manifest_infos success with TestAppInstallSetup."""
     content = """
@@ -677,6 +903,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       self.assertEqual(infos[0].test_file_name, 'test_setup.apk')
       self.assertFalse(infos[0].cleanup_apks)
       self.assertEqual(infos[0].install_args, [])
+      mock_local_detect_event.assert_called_once()
     finally:
       os.unlink(f_path)
 
