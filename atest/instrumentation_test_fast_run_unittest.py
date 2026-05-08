@@ -289,10 +289,36 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         build_targets={'target_b'},
     )
     test_infos = [test_info_a, test_info_b]
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.side_effect = lambda name: {
+        constants.MODULE_INFO_ID: name
+    }
 
-    build_targets = instrumentation_test_fast_run.get_build_targets(test_infos)
+    build_targets = instrumentation_test_fast_run.get_build_targets(
+        test_infos, mock_mod_info
+    )
 
     expected_targets = {'module_a', 'module_b', 'adb', 'aapt'}
+    self.assertEqual(build_targets, expected_targets)
+
+  def test_get_build_targets_with_canonical_name(self):
+    """Test get_build_targets function with canonical name lookup."""
+    test_info_a = test_info.TestInfo(
+        test_name='module_a',
+        test_runner='runner_a',
+        build_targets={'target_a'},
+    )
+    test_infos = [test_info_a]
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_INFO_ID: 'canonical_module_a'
+    }
+
+    build_targets = instrumentation_test_fast_run.get_build_targets(
+        test_infos, mock_mod_info
+    )
+
+    expected_targets = {'canonical_module_a', 'adb', 'aapt'}
     self.assertEqual(build_targets, expected_targets)
 
   @mock.patch('logging.warning')

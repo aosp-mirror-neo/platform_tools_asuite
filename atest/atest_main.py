@@ -1253,7 +1253,7 @@ class _AtestMain:
     """Gets the build targets."""
     if self._args.fast_run:
       build_targets = instrumentation_test_fast_run.get_build_targets(
-          self._test_infos
+          self._test_infos, self._mod_info
       )
     else:
       build_targets = self._test_execution_plan.required_build_targets()

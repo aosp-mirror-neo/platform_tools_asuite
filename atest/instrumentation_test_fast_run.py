@@ -298,16 +298,26 @@ def partition_test_infos_by_fast_run_support(
   return supported_test_infos, unsupported_test_infos
 
 
-def get_build_targets(test_infos: List[test_info.TestInfo]) -> set[str]:
+def get_build_targets(
+    test_infos: List[test_info.TestInfo], mod_info: module_info.ModuleInfo
+) -> set[str]:
   """Gets the build targets required for fast run mode.
 
   Args:
       test_infos: A list of test information.
+      mod_info: A ModuleInfo object.
 
   Returns:
       A set of build target names.
   """
-  build_targets = {t_info.test_name for t_info in test_infos}
+  build_targets = set()
+  for t_info in test_infos:
+    info = mod_info.get_module_info(t_info.module_name)
+    if info:
+      build_targets.add(info.get(constants.MODULE_INFO_ID, t_info.module_name))
+    else:
+      build_targets.add(t_info.module_name)
+
   build_targets.update(['adb', 'aapt'])
   return build_targets
 
