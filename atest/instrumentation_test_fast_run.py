@@ -254,9 +254,28 @@ def is_instrumentation_fast_run_supported(
         or gargs.user_type
         or gargs.instant
         or gargs.annotation_filter
+        or gargs.host
+        or gargs.all_abi
+        or gargs.experimental_coverage
+        or gargs.code_under_test
+        or gargs.dry_run
+        or gargs.wait_for_debugger
+        or gargs.class_level_report
+        or gargs.request_upload_result
+        or gargs.disable_upload_result
+        or gargs.serial
+        or gargs.run_in_compatibility_mode
+        or gargs.test_timeout
+        or gargs.include_preview_tests
+        or getattr(gargs, 'perf', False)
+        or getattr(gargs, 'run_affected_triggers', False)
+        or getattr(gargs, 'test_execution_plans', False)
+        or getattr(gargs, 'test_triggers', False)
+        or getattr(gargs, 'test_workflows', False)
     ):
       logging.debug(
-          'Fast run mode does not support TradeFed related arguments.'
+          'Fast run mode does not support TradeFed related or advanced'
+          ' arguments.'
       )
       return False
     if gargs.custom_args:
