@@ -1251,7 +1251,12 @@ class _AtestMain:
 
   def _get_build_targets(self) -> set[str]:
     """Gets the build targets."""
-    build_targets = self._test_execution_plan.required_build_targets()
+    if self._args.fast_run:
+      build_targets = instrumentation_test_fast_run.get_build_targets(
+          self._test_infos
+      )
+    else:
+      build_targets = self._test_execution_plan.required_build_targets()
 
     # Remove MODULE-IN-* from build targets by default.
     if not self._args.use_modules_in:
@@ -1574,6 +1579,9 @@ class _AtestMain:
     Returns:
         Exit code.
     """
+    if self._args.fast_run:
+      self._args.minimal_build = True
+
     self._invocation_begin_time = time.time()
 
     self._update_build_env()
@@ -1647,7 +1655,8 @@ class _AtestMain:
                   'Tip: Experimental fast run mode is supported for'
                   f' {", ".join(dict.fromkeys(t_info.test_name for t_info in supported_test_infos))}.'
                   ' Try it by adding `--fast-run` to your Atest command. Add'
-                  ' `-it` to skip rebuilding the APK when needed.\n'
+                  ' `-it` to skip rebuilding the APK or `-t` to also skip'
+                  ' apk installation when needed.\n'
               )
 
       acloud_status = self._check_acloud_status()

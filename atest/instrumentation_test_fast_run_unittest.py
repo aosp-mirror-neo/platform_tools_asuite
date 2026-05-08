@@ -276,6 +276,25 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     self.assertEqual(supported_infos, expected_supported_infos)
     self.assertEqual(unsupported_infos, expected_unsupported_infos)
 
+  def test_get_build_targets(self):
+    """Test get_build_targets function."""
+    test_info_a = test_info.TestInfo(
+        test_name='module_a',
+        test_runner='runner_a',
+        build_targets={'target_a'},
+    )
+    test_info_b = test_info.TestInfo(
+        test_name='module_b',
+        test_runner='runner_b',
+        build_targets={'target_b'},
+    )
+    test_infos = [test_info_a, test_info_b]
+
+    build_targets = instrumentation_test_fast_run.get_build_targets(test_infos)
+
+    expected_targets = {'module_a', 'module_b', 'adb', 'aapt'}
+    self.assertEqual(build_targets, expected_targets)
+
   @mock.patch('logging.warning')
   def test_is_instrumentation_fast_run_supported_exception(
       self, mock_log_warning

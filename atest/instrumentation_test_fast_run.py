@@ -298,6 +298,20 @@ def partition_test_infos_by_fast_run_support(
   return supported_test_infos, unsupported_test_infos
 
 
+def get_build_targets(test_infos: List[test_info.TestInfo]) -> set[str]:
+  """Gets the build targets required for fast run mode.
+
+  Args:
+      test_infos: A list of test information.
+
+  Returns:
+      A set of build target names.
+  """
+  build_targets = {t_info.test_name for t_info in test_infos}
+  build_targets.update(['adb', 'aapt'])
+  return build_targets
+
+
 def install_apk(apk_path: str, module_name: str) -> bool:
   """Installs the APK on the device.
 
