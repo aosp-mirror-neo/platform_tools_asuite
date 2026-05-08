@@ -1608,12 +1608,6 @@ class _AtestMain:
       if error_code is not None:
         return error_code
 
-      is_b_specified = (
-          self._args.steps and constants.BUILD_STEP in self._args.steps
-      )
-      if self._args.fast_run and not is_b_specified:
-        self._steps.build = False
-
       if self._steps.build:
         error_code = self._run_build_step()
         if error_code is not None:
@@ -1639,11 +1633,6 @@ class _AtestMain:
               ' to us.\n',
               constants.YELLOW,
           )
-          if not is_b_specified:
-            atest_utils.colorful_print(
-                'If you need to rebuild the test, please run --fast-run -b.',
-                constants.CYAN,
-            )
           return self._run_fast_instrumentation_tests()
       else:
         if rollout_control.fast_run_banner_display.is_enabled():
@@ -1657,7 +1646,8 @@ class _AtestMain:
               self._banner_printer.register(
                   'Tip: Experimental fast run mode is supported for'
                   f' {", ".join(dict.fromkeys(t_info.test_name for t_info in supported_test_infos))}.'
-                  ' Try it by adding `--fast-run` to your Atest command.\n'
+                  ' Try it by adding `--fast-run` to your Atest command. Add'
+                  ' `-it` to skip rebuilding the APK when needed.\n'
               )
 
       acloud_status = self._check_acloud_status()

@@ -497,8 +497,12 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=False
   )
+  @mock.patch.object(
+      atest_main._AtestMain, '_run_build_step', return_value=None
+  )
   def test_run_all_steps_fast_run_supported(
       self,
+      _mock_run_build,
       _mock_early_check,
       _mock_start_acloud,
       _mock_handle_special,
@@ -546,13 +550,21 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=False
   )
-  @mock.patch.object(atest_main._AtestMain, '_run_test_step', return_value=ExitCode.SUCCESS)
-  @mock.patch.object(atest_main._AtestMain, '_check_acloud_status', return_value=None)
+  @mock.patch.object(
+      atest_main._AtestMain, '_run_test_step', return_value=ExitCode.SUCCESS
+  )
+  @mock.patch.object(
+      atest_main._AtestMain, '_check_acloud_status', return_value=None
+  )
   @mock.patch.object(atest_main._AtestMain, '_update_device_if_requested')
+  @mock.patch.object(
+      atest_main._AtestMain, '_run_build_step', return_value=None
+  )
   @mock.patch('logging.warning')
   def test_run_all_steps_fast_run_not_supported(
       self,
       mock_log_warning,
+      _mock_run_build,
       _mock_update_device,
       _mock_check_acloud,
       _mock_run_test,
