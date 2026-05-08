@@ -546,10 +546,16 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=False
   )
-  @mock.patch('logging.error')
+  @mock.patch.object(atest_main._AtestMain, '_run_test_step', return_value=ExitCode.SUCCESS)
+  @mock.patch.object(atest_main._AtestMain, '_check_acloud_status', return_value=None)
+  @mock.patch.object(atest_main._AtestMain, '_update_device_if_requested')
+  @mock.patch('logging.warning')
   def test_run_all_steps_fast_run_not_supported(
       self,
-      mock_log_error,
+      mock_log_warning,
+      _mock_update_device,
+      _mock_check_acloud,
+      _mock_run_test,
       _mock_early_check,
       _mock_start_acloud,
       _mock_handle_special,
@@ -571,8 +577,9 @@ class AtestMainUnitTests(unittest.TestCase):
     exit_code = atest._run_all_steps()
 
     mock_run_fast.assert_not_called()
-    mock_log_error.assert_called_once()
-    self.assertEqual(exit_code, ExitCode.FAST_RUN_NOT_SUPPORTED)
+    mock_log_warning.assert_called_once()
+    _mock_run_test.assert_called_once()
+    self.assertEqual(exit_code, ExitCode.SUCCESS)
 
   @mock.patch(
       'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'

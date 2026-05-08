@@ -1626,24 +1626,25 @@ class _AtestMain:
             )
         )
         if not_supported_test_infos:
-          atest_utils.print_and_log_error(
-              'There are some tests do not support fast run mode: '
+          atest_utils.print_and_log_warning(
+              'The following tests do not support fast run mode: '
               f"{', '.join([t_info.test_name for t_info in not_supported_test_infos])}"
+              '. Falling back to normal mode.'
           )
-          return ExitCode.FAST_RUN_NOT_SUPPORTED
-        atest_utils.colorful_print(
-            'Running tests in fast mode is still experimental. This might not'
-            ' behave in the expected way when requiring some additional device'
-            ' setups outside the instrumentation APK or when tests are supposed'
-            ' to run with multiple users.',
-            constants.YELLOW,
-        )
-        if not is_b_specified:
+        else:
           atest_utils.colorful_print(
-              'If you need to rebuild the test, please run --fast-run -b.',
-              constants.CYAN,
+              '\nRunning tests in fast mode is still experimental, currently'
+              " only simple instrumentation tests are supported. If it doesn't"
+              ' work as expected please rerun using normal mode and file a bug'
+              ' to us.\n',
+              constants.YELLOW,
           )
-        return self._run_fast_instrumentation_tests()
+          if not is_b_specified:
+            atest_utils.colorful_print(
+                'If you need to rebuild the test, please run --fast-run -b.',
+                constants.CYAN,
+            )
+          return self._run_fast_instrumentation_tests()
       else:
         if rollout_control.fast_run_banner_display.is_enabled():
           if self._test_infos:
