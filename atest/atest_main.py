@@ -1655,11 +1655,9 @@ class _AtestMain:
             )
             if supported_test_infos and not not_supported_test_infos:
               self._banner_printer.register(
-                  'We detected that the instrumentation tests'
-                  f' ({", ".join([t_info.test_name for t_info in supported_test_infos])})'
-                  ' support fast run mode. If you would like to try fast run'
-                  ' mode, please add `--fast-run` flag to the command when'
-                  ' running these tests.\n'
+                  'Tip: Experimental fast run mode is supported for '
+                  f'{", ".join([t_info.test_name for t_info in supported_test_infos])}'
+                  '. Try it by adding `--fast-run` to your Atest command.\n'
               )
 
       acloud_status = self._check_acloud_status()
