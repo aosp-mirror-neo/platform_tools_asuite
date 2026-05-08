@@ -589,6 +589,11 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       mock_global_args.run_in_compatibility_mode = False
       mock_global_args.test_timeout = None
       mock_global_args.include_preview_tests = False
+      mock_global_args.perf = False
+      mock_global_args.run_affected_triggers = False
+      mock_global_args.test_execution_plans = False
+      mock_global_args.test_triggers = False
+      mock_global_args.test_workflows = False
 
       aapt_output = """E: manifest (line=1)
   A: package="com.example.android.test"

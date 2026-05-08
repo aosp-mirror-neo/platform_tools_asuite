@@ -483,10 +483,11 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_execute.return_value = 0
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     pseudo_atest_main._test_infos = ['test_info1']
+    pseudo_atest_main._steps = mock.Mock(install=True)
 
     exit_code = pseudo_atest_main._run_fast_instrumentation_tests()
 
-    mock_execute.assert_called_once_with(['test_info1'])
+    mock_execute.assert_called_once_with(['test_info1'], True)
     self.assertEqual(exit_code, 0)
 
   @mock.patch(
