@@ -382,6 +382,23 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         )
     )
 
+  def test_is_instrumentation_fast_run_supported_with_custom_args(self):
+    """Test when custom args are specified."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+    )
+    mock_mod_info = mock.MagicMock()
+
+    with mock.patch('atest.atest_configs.GLOBAL_ARGS') as mock_global_args:
+      mock_global_args.custom_args = ['extra_arg']
+      self.assertFalse(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              t_info, mock_mod_info
+          )
+      )
+
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):
     """Test _get_primary_abi function."""

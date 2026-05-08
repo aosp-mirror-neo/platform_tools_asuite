@@ -240,6 +240,11 @@ def is_instrumentation_fast_run_supported(
       the extracted runner name is not empty, and the module has an
       auto-generated test config.
   """
+  if atest_configs.GLOBAL_ARGS and atest_configs.GLOBAL_ARGS.custom_args:
+    logging.debug(
+        'Fast run mode does not support custom arguments passed after "--".'
+    )
+    return False
   if t_info.mainline_modules:
     logging.debug(
         'Fast run mode does not support mainline modules yet for %s.',
