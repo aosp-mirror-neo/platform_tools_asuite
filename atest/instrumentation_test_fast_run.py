@@ -344,7 +344,9 @@ def is_instrumentation_fast_run_supported(
         manifest_infos, is_simple_config = parse_android_test_manifest_infos(
             full_manifest_path
         )
-        if is_simple_config:
+        if is_simple_config and False:
+          # TODO(ihcinihsdk): Temporarily disabled, because the impl is
+          # incomplete and would send incorrect metric.
           metrics.LocalDetectEvent(
               detect_type=DetectType.HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER,
               result=1,
