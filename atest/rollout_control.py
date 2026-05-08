@@ -308,8 +308,7 @@ background_result_upload = RolloutControlledFeature(
 
 fast_run_banner_display = RolloutControlledFeature(
     name='Fast run banner display',
-    rollout_percentage=0,
+    rollout_percentage=10,
     env_control_flag='FAST_RUN_BANNER_DISPLAY',
     feature_id=9,
-    randomization_type=_RandomizationType.BY_RUN_ID,
 )
