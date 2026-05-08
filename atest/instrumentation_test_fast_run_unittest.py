@@ -114,7 +114,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         return_value='arm64-v8a',
     ):
       t_info = test_info.TestInfo(
-          test_name='my_test_module', test_runner='runner', build_targets=set()
+          test_name='my_test_module',
+          test_runner='runner',
+          build_targets=set(),
+          test_finder='MODULE',
       )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -146,7 +149,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         return_value='arm64-v8a',
     ):
       t_info = test_info.TestInfo(
-          test_name='my_test_module', test_runner='runner', build_targets=set()
+          test_name='my_test_module',
+          test_runner='runner',
+          build_targets=set(),
+          test_finder='MODULE',
       )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -174,7 +180,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         return_value='arm64-v8a',
     ):
       t_info = test_info.TestInfo(
-          test_name='my_test_module', test_runner='runner', build_targets=set()
+          test_name='my_test_module',
+          test_runner='runner',
+          build_targets=set(),
+          test_finder='MODULE',
       )
       self.assertFalse(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -187,7 +196,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = None
     t_info = test_info.TestInfo(
-        test_name='my_test_module', test_runner='runner', build_targets=set()
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='MODULE',
     )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -200,7 +212,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = {}
     t_info = test_info.TestInfo(
-        test_name='my_test_module', test_runner='runner', build_targets=set()
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='MODULE',
     )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -215,7 +230,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         constants.MODULE_AUTO_TEST_CONFIG: ['false']
     }
     t_info = test_info.TestInfo(
-        test_name='my_test_module', test_runner='runner', build_targets=set()
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='MODULE',
     )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -247,7 +265,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         return_value='arm64-v8a',
     ):
       t_info = test_info.TestInfo(
-          test_name='my_test_module', test_runner='runner', build_targets=set()
+          test_name='my_test_module',
+          test_runner='runner',
+          build_targets=set(),
+          test_finder='MODULE',
       )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -357,7 +378,10 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         side_effect=Exception('test error'),
     ):
       t_info = test_info.TestInfo(
-          test_name='my_test_module', test_runner='runner', build_targets=set()
+          test_name='my_test_module',
+          test_runner='runner',
+          build_targets=set(),
+          test_finder='MODULE',
       )
       self.assertFalse(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
@@ -372,6 +396,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_name='my_test_module',
         test_runner='runner',
         build_targets=set(),
+        test_finder='MODULE',
     )
     t_info._mainline_modules = {'mainline_a.apex'}
     mock_mod_info = mock.MagicMock()
@@ -388,6 +413,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_name='my_test_module',
         test_runner='runner',
         build_targets=set(),
+        test_finder='MODULE',
     )
     mock_mod_info = mock.MagicMock()
 
@@ -405,6 +431,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_name='my_test_module',
         test_runner='runner',
         build_targets=set(),
+        test_finder='MODULE',
     )
     mock_mod_info = mock.MagicMock()
 
@@ -434,6 +461,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_name='my_test_module',
         test_runner='runner',
         build_targets=set(),
+        test_finder='MODULE',
     )
     mock_mod_info = mock.MagicMock()
 
@@ -471,6 +499,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         test_name='my_test_module',
         test_runner='runner',
         build_targets=set(),
+        test_finder='MODULE',
     )
     mock_mod_info = mock.MagicMock()
 
@@ -501,6 +530,22 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
               t_info, mock_mod_info
           )
       )
+
+  def test_is_instrumentation_fast_run_supported_with_unsupported_finder(self):
+    """Test when unsupported finder is used."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='INTEGRATION',
+    )
+    mock_mod_info = mock.MagicMock()
+
+    self.assertFalse(
+        instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+            t_info, mock_mod_info
+        )
+    )
 
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):

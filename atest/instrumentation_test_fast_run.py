@@ -240,6 +240,21 @@ def is_instrumentation_fast_run_supported(
       the extracted runner name is not empty, and the module has an
       auto-generated test config.
   """
+  supported_finders = {
+      'MODULE',
+      'CLASS',
+      'MODULE_CLASS',
+      'QUALIFIED_CLASS',
+      'MODULE_FILE_PATH',
+      'CACHE',
+  }
+  if t_info.test_finder not in supported_finders:
+    logging.debug(
+        'Fast run mode does not support test finder: %s.',
+        t_info.test_finder,
+    )
+    return False
+
   if atest_configs.GLOBAL_ARGS:
     gargs = atest_configs.GLOBAL_ARGS
     if (
