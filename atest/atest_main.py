@@ -64,6 +64,7 @@ from atest import test_runner_handler
 from atest.atest_enum import DetectType
 from atest.atest_enum import EarlyDeviceCheckCacheStat
 from atest.atest_enum import ExitCode
+from atest.atest_enum import FastRunSupportStat
 from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
 from atest.atest_execution_info import create_symlink_to_result
 from atest.coverage import coverage
@@ -1633,6 +1634,10 @@ class _AtestMain:
               '. Falling back to normal mode.'
           )
           self._use_fast_run = False
+          metrics.LocalDetectEvent(
+              detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
+              result=FastRunSupportStat.UNSUPPORTED_AND_REQUESTED,
+          )
         else:
           atest_utils.colorful_print(
               '\nRunning tests in fast mode is still experimental, currently'
@@ -1640,6 +1645,10 @@ class _AtestMain:
               ' work as expected please rerun using normal mode and file a bug'
               ' to us.\n',
               constants.YELLOW,
+          )
+          metrics.LocalDetectEvent(
+              detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
+              result=FastRunSupportStat.SUPPORTED_AND_REQUESTED,
           )
 
       if self._steps.build:
@@ -1665,6 +1674,15 @@ class _AtestMain:
                   ' Try it by adding `--fast-run` to your Atest command. Add'
                   ' `-it` to skip rebuilding the APK or `-t` to also skip apk'
                   ' installation when needed.\n'
+              )
+              metrics.LocalDetectEvent(
+                  detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
+                  result=FastRunSupportStat.SUPPORTED_AND_NOT_REQUESTED,
+              )
+            else:
+              metrics.LocalDetectEvent(
+                  detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
+                  result=FastRunSupportStat.UNSUPPORTED_AND_NOT_REQUESTED,
               )
 
       acloud_status = self._check_acloud_status()

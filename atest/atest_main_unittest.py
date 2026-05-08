@@ -35,7 +35,7 @@ from atest import atest_utils
 from atest import constants
 from atest import module_info
 from atest import rollout_control
-from atest.atest_enum import DetectType
+from atest.atest_enum import DetectType, FastRunSupportStat
 from atest.atest_enum import ExitCode
 from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
 from atest.metrics import metrics_utils
@@ -517,8 +517,10 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(
       atest_main._AtestMain, '_run_build_step', return_value=None
   )
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent', autospec=True)
   def test_run_all_steps_fast_run_supported(
       self,
+      mock_metrics,
       _mock_run_build,
       _mock_early_check,
       _mock_start_acloud,
@@ -545,6 +547,10 @@ class AtestMainUnitTests(unittest.TestCase):
 
     mock_run_fast.assert_called_once()
     self.assertEqual(exit_code, 0)
+    mock_metrics.assert_called_with(
+        detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
+        result=FastRunSupportStat.SUPPORTED_AND_REQUESTED,
+    )
 
   @mock.patch(
       'atest.instrumentation_test_fast_run.is_instrumentation_fast_run_supported'

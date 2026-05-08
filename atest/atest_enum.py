@@ -37,6 +37,16 @@ class EarlyDeviceCheckCacheStat(IntEnum):
 
 
 @unique
+class FastRunSupportStat(IntEnum):
+  """Enum for fast run support stat."""
+
+  SUPPORTED_AND_NOT_REQUESTED = 1
+  UNSUPPORTED_AND_NOT_REQUESTED = 2
+  SUPPORTED_AND_REQUESTED = 3
+  UNSUPPORTED_AND_REQUESTED = 4
+
+
+@unique
 class DetectType(IntEnum):
   """Enum for local_detect_event detection types."""
 
@@ -164,7 +174,9 @@ class DetectType(IntEnum):
   AUTO_REMOVE_STALE_JARS = 76
   # Whether the test manifest has APK installer as its target preparer
   HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER = 77
-  # Next expansion: 78
+  # The stat of fast run support.
+  FAST_RUN_SUPPORT_STAT = 78
+  # Next expansion: 79
 
 
 @unique
