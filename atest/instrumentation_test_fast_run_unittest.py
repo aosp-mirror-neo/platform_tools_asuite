@@ -1247,7 +1247,6 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       self.assertEqual(infos[0].test_file_name, 'test.apk')
       self.assertTrue(infos[0].cleanup_apks)
       self.assertEqual(infos[0].install_args, ['-g', '-t'])
-      mock_local_detect_event.assert_called_once()
     finally:
       os.unlink(f_path)
 
@@ -1277,7 +1276,6 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       self.assertEqual(infos[0].test_file_name, 'test_setup.apk')
       self.assertFalse(infos[0].cleanup_apks)
       self.assertEqual(infos[0].install_args, [])
-      mock_local_detect_event.assert_called_once()
     finally:
       os.unlink(f_path)
 

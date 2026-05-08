@@ -208,10 +208,6 @@ def parse_android_test_manifest_infos(
     if not test_file_name:
       return ([], False)
 
-    metrics.LocalDetectEvent(
-        detect_type=DetectType.HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER,
-        result=1,
-    )
     return (
         [
             TestAppInstallSetupInfo(
@@ -343,11 +339,20 @@ def is_instrumentation_fast_run_supported(
       full_manifest_path = os.path.join(
           os.environ.get(constants.ANDROID_BUILD_TOP, ''), test_configs[0]
       )
-      manifest_infos, supported = parse_android_test_manifest_infos(
-          full_manifest_path
-      )
-      if not supported:
-        return False
+      try:
+        # Experiments to collect number of simple xml files.
+        manifest_infos, is_simple_config = parse_android_test_manifest_infos(
+            full_manifest_path
+        )
+        if is_simple_config:
+          metrics.LocalDetectEvent(
+              detect_type=DetectType.HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER,
+              result=1,
+          )
+      except Exception as e:
+        logging.warning(
+            f'Failed to parse AndroidTest.xml for {module_name}: {e}'
+        )
 
       # TODO: b/497934205 - After the info extracted from AndroidTest.xml is
       # fully leveraged in APK installation and test run, remove this statement
