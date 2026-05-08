@@ -226,6 +226,16 @@ def parse_android_test_manifest_infos(
     return ([], False)
 
 
+def _is_package_filter(filter_str: str) -> bool:
+  """Heuristic to check if a filter string is a package."""
+  if '#' in filter_str:
+    return False
+  parts = filter_str.split('.')
+  if parts and parts[-1][0].islower():
+    return True
+  return False
+
+
 def is_instrumentation_fast_run_supported(
     t_info: test_info.TestInfo, mod_info: module_info.ModuleInfo
 ) -> bool:
@@ -254,6 +264,14 @@ def is_instrumentation_fast_run_supported(
         t_info.test_finder,
     )
     return False
+
+  # TODO: (fengyun) - Support package filters in fast run mode.
+  filters = t_info.data.get(constants.TI_FILTER, frozenset())
+  for tf in filters:
+    for filter_str in tf.to_list_of_tf_strings():
+      if _is_package_filter(filter_str):
+        logging.debug('Fast run mode does not support package filters yet.')
+        return False
 
   if atest_configs.GLOBAL_ARGS:
     gargs = atest_configs.GLOBAL_ARGS

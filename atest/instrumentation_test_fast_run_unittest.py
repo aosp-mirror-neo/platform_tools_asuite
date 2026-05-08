@@ -287,8 +287,8 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'module_a': True,
         'module_b': True,
     }
-    mock_supported.side_effect = lambda module, *_: module_supported.get(
-        module, False
+    mock_supported.side_effect = lambda t_info, *_: module_supported.get(
+        t_info.test_name, False
     )
     test_info_a = test_info.TestInfo(
         test_name='module_a',
