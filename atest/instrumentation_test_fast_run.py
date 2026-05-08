@@ -30,6 +30,7 @@ from atest import atest_configs
 from atest import atest_utils
 from atest import constants
 from atest import module_info
+from atest.arg_parser import _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
 from atest.atest_enum import DetectType
 from atest.atest_enum import ExitCode
 from atest.metrics import metrics
@@ -311,7 +312,13 @@ def is_instrumentation_fast_run_supported(
           ' arguments.'
       )
       return False
-    if gargs.custom_args:
+    default_custom_args = [
+        atest_utils.quote(arg) for arg in _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
+    ]
+    user_custom_args = [
+        arg for arg in gargs.custom_args if arg not in default_custom_args
+    ]
+    if user_custom_args:
       logging.debug(
           'Fast run mode does not support custom arguments passed after "--".'
       )

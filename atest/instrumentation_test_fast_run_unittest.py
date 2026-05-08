@@ -531,6 +531,118 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
           )
       )
 
+  def test_is_instrumentation_fast_run_supported_with_default_custom_args(self):
+    """Test when only default custom args are specified."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='MODULE',
+    )
+    mock_mod_info = mock.MagicMock()
+    mock_mod_info.get_module_info.return_value = {
+        constants.MODULE_AUTO_TEST_CONFIG: ['true']
+    }
+
+    from atest.arg_parser import _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
+
+    default_custom_args = [
+        atest_utils.quote(arg) for arg in _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
+    ]
+
+    with mock.patch(
+        'atest.atest_configs.GLOBAL_ARGS'
+    ) as mock_global_args, mock.patch(
+        'os.path.exists', return_value=True
+    ), mock.patch(
+        'subprocess.run'
+    ) as mock_run, mock.patch(
+        'os.environ.get', return_value='/path/to/out'
+    ), mock.patch(
+        'atest.instrumentation_test_fast_run._get_primary_abi',
+        return_value='arm64-v8a',
+    ):
+
+      mock_global_args.custom_args = default_custom_args
+      mock_global_args.host = False
+      mock_global_args.tf_debug = 0
+      mock_global_args.tf_template = None
+      mock_global_args.use_tf_min_base_template = False
+      mock_global_args.sharding = 0
+      mock_global_args.collect_tests_only = False
+      mock_global_args.iterations = 0
+      mock_global_args.rerun_until_failure = 0
+      mock_global_args.retry_any_failure = 0
+      mock_global_args.user_type = None
+      mock_global_args.instant = False
+      mock_global_args.annotation_filter = None
+      mock_global_args.class_level_report = False
+      mock_global_args.request_upload_result = False
+      mock_global_args.disable_upload_result = False
+      mock_global_args.serial = []
+      mock_global_args.run_in_compatibility_mode = False
+      mock_global_args.test_timeout = None
+      mock_global_args.include_preview_tests = False
+
+      aapt_output = """E: manifest (line=1)
+  A: package="com.example.android.test"
+  E: instrumentation (line=5)
+    A: android:name(0x010003)="androidx.test.runner.AndroidJUnitRunner"
+"""
+      mock_run.return_value = subprocess.CompletedProcess(
+          args=[], returncode=0, stdout=aapt_output, stderr=''
+      )
+
+      self.assertTrue(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              t_info, mock_mod_info
+          )
+      )
+
+  def test_is_instrumentation_fast_run_supported_with_user_custom_args(self):
+    """Test when user custom args are specified."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+        test_finder='MODULE',
+    )
+    mock_mod_info = mock.MagicMock()
+
+    from atest.arg_parser import _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
+
+    default_custom_args = [
+        atest_utils.quote(arg) for arg in _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
+    ]
+
+    with mock.patch('atest.atest_configs.GLOBAL_ARGS') as mock_global_args:
+      mock_global_args.custom_args = default_custom_args + ['--user-arg']
+      mock_global_args.host = False
+      mock_global_args.tf_debug = 0
+      mock_global_args.tf_template = None
+      mock_global_args.use_tf_min_base_template = False
+      mock_global_args.sharding = 0
+      mock_global_args.collect_tests_only = False
+      mock_global_args.iterations = 0
+      mock_global_args.rerun_until_failure = 0
+      mock_global_args.retry_any_failure = 0
+      mock_global_args.user_type = None
+      mock_global_args.instant = False
+      mock_global_args.annotation_filter = None
+      mock_global_args.class_level_report = False
+      mock_global_args.request_upload_result = False
+      mock_global_args.disable_upload_result = False
+      mock_global_args.serial = []
+      mock_global_args.run_in_compatibility_mode = False
+      mock_global_args.test_timeout = None
+      mock_global_args.include_preview_tests = False
+
+      self.assertFalse(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              t_info, mock_mod_info
+          )
+      )
+
   def test_is_instrumentation_fast_run_supported_with_unsupported_finder(self):
     """Test when unsupported finder is used."""
     t_info = test_info.TestInfo(
