@@ -113,9 +113,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'atest.instrumentation_test_fast_run._get_primary_abi',
         return_value='arm64-v8a',
     ):
+      t_info = test_info.TestInfo(
+          test_name='my_test_module', test_runner='runner', build_targets=set()
+      )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-              'my_test_module', mock_mod_info
+              t_info, mock_mod_info
           )
       )
 
@@ -142,9 +145,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'atest.instrumentation_test_fast_run._get_primary_abi',
         return_value='arm64-v8a',
     ):
+      t_info = test_info.TestInfo(
+          test_name='my_test_module', test_runner='runner', build_targets=set()
+      )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-              'my_test_module', mock_mod_info
+              t_info, mock_mod_info
           )
       )
 
@@ -167,9 +173,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'atest.instrumentation_test_fast_run._get_primary_abi',
         return_value='arm64-v8a',
     ):
+      t_info = test_info.TestInfo(
+          test_name='my_test_module', test_runner='runner', build_targets=set()
+      )
       self.assertFalse(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-              'my_test_module', mock_mod_info
+              t_info, mock_mod_info
           )
       )
 
@@ -177,9 +186,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     """Test when module info is not found."""
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = None
+    t_info = test_info.TestInfo(
+        test_name='my_test_module', test_runner='runner', build_targets=set()
+    )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-            'my_test_module', mock_mod_info
+            t_info, mock_mod_info
         )
     )
 
@@ -187,9 +199,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     """Test when auto test config is missing."""
     mock_mod_info = mock.MagicMock()
     mock_mod_info.get_module_info.return_value = {}
+    t_info = test_info.TestInfo(
+        test_name='my_test_module', test_runner='runner', build_targets=set()
+    )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-            'my_test_module', mock_mod_info
+            t_info, mock_mod_info
         )
     )
 
@@ -199,9 +214,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     mock_mod_info.get_module_info.return_value = {
         constants.MODULE_AUTO_TEST_CONFIG: ['false']
     }
+    t_info = test_info.TestInfo(
+        test_name='my_test_module', test_runner='runner', build_targets=set()
+    )
     self.assertFalse(
         instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-            'my_test_module', mock_mod_info
+            t_info, mock_mod_info
         )
     )
 
@@ -228,9 +246,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'atest.instrumentation_test_fast_run._get_primary_abi',
         return_value='arm64-v8a',
     ):
+      t_info = test_info.TestInfo(
+          test_name='my_test_module', test_runner='runner', build_targets=set()
+      )
       self.assertTrue(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-              'my_test_module', mock_mod_info
+              t_info, mock_mod_info
           )
       )
 
@@ -335,12 +356,31 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'atest.instrumentation_test_fast_run._get_apk_path',
         side_effect=Exception('test error'),
     ):
+      t_info = test_info.TestInfo(
+          test_name='my_test_module', test_runner='runner', build_targets=set()
+      )
       self.assertFalse(
           instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
-              'my_test_module', mock_mod_info
+              t_info, mock_mod_info
           )
       )
       mock_log_warning.assert_called_once()
+
+  def test_is_instrumentation_fast_run_supported_with_mainline_modules(self):
+    """Test when mainline modules are specified."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+    )
+    t_info._mainline_modules = {'mainline_a.apex'}
+    mock_mod_info = mock.MagicMock()
+
+    self.assertFalse(
+        instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+            t_info, mock_mod_info
+        )
+    )
 
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):

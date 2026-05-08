@@ -227,12 +227,12 @@ def parse_android_test_manifest_infos(
 
 
 def is_instrumentation_fast_run_supported(
-    module_name: str, mod_info: module_info.ModuleInfo
+    t_info: test_info.TestInfo, mod_info: module_info.ModuleInfo
 ) -> bool:
   """Check if the given module supports fast run mode.
 
   Args:
-      module_name: The name of the module.
+      t_info: A TestInfo object.
       mod_info: A ModuleInfo object which contains module auto test config info.
 
   Returns:
@@ -240,7 +240,14 @@ def is_instrumentation_fast_run_supported(
       the extracted runner name is not empty, and the module has an
       auto-generated test config.
   """
+  if t_info.mainline_modules:
+    logging.debug(
+        'Fast run mode does not support mainline modules yet for %s.',
+        t_info.test_name,
+    )
+    return False
   try:
+    module_name = t_info.test_name
     info = mod_info.get_module_info(module_name)
     if not info:
       return False
@@ -291,7 +298,7 @@ def partition_test_infos_by_fast_run_support(
   supported_test_infos = []
   unsupported_test_infos = []
   for t_info in test_infos:
-    if is_instrumentation_fast_run_supported(t_info.test_name, mod_info):
+    if is_instrumentation_fast_run_supported(t_info, mod_info):
       supported_test_infos.append(t_info)
     else:
       unsupported_test_infos.append(t_info)

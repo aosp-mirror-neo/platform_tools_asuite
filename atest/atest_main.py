@@ -1655,8 +1655,8 @@ class _AtestMain:
                   'Tip: Experimental fast run mode is supported for'
                   f' {", ".join(dict.fromkeys(t_info.test_name for t_info in supported_test_infos))}.'
                   ' Try it by adding `--fast-run` to your Atest command. Add'
-                  ' `-it` to skip rebuilding the APK or `-t` to also skip'
-                  ' apk installation when needed.\n'
+                  ' `-it` to skip rebuilding the APK or `-t` to also skip apk'
+                  ' installation when needed.\n'
               )
 
       acloud_status = self._check_acloud_status()
