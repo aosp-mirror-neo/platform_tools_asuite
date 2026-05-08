@@ -1378,7 +1378,9 @@ class _AtestMain:
 
   def _run_fast_instrumentation_tests(self) -> int:
     """Executes the fast run flow for instrumentation tests."""
-    return instrumentation_test_fast_run.execute(self._test_infos)
+    return instrumentation_test_fast_run.execute(
+        self._test_infos, self._steps.install
+    )
 
   def _run_test_step(self) -> int:
     """Runs the test step.

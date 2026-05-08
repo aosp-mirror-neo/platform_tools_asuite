@@ -544,6 +544,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         constants.MODULE_AUTO_TEST_CONFIG: ['true']
     }
 
+    from atest import atest_utils
     from atest.arg_parser import _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
 
     default_custom_args = [
@@ -564,7 +565,6 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     ):
 
       mock_global_args.custom_args = default_custom_args
-      mock_global_args.host = False
       mock_global_args.tf_debug = 0
       mock_global_args.tf_template = None
       mock_global_args.use_tf_min_base_template = False
@@ -576,6 +576,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       mock_global_args.user_type = None
       mock_global_args.instant = False
       mock_global_args.annotation_filter = None
+      mock_global_args.host = False
+      mock_global_args.all_abi = False
+      mock_global_args.experimental_coverage = False
+      mock_global_args.code_under_test = None
+      mock_global_args.dry_run = False
+      mock_global_args.wait_for_debugger = False
       mock_global_args.class_level_report = False
       mock_global_args.request_upload_result = False
       mock_global_args.disable_upload_result = False
@@ -609,6 +615,7 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
     )
     mock_mod_info = mock.MagicMock()
 
+    from atest import atest_utils
     from atest.arg_parser import _EXCLUDE_PREVIEW_TESTS_CUSTOM_ARGS
 
     default_custom_args = [
@@ -617,7 +624,6 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
 
     with mock.patch('atest.atest_configs.GLOBAL_ARGS') as mock_global_args:
       mock_global_args.custom_args = default_custom_args + ['--user-arg']
-      mock_global_args.host = False
       mock_global_args.tf_debug = 0
       mock_global_args.tf_template = None
       mock_global_args.use_tf_min_base_template = False
@@ -629,6 +635,12 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       mock_global_args.user_type = None
       mock_global_args.instant = False
       mock_global_args.annotation_filter = None
+      mock_global_args.host = False
+      mock_global_args.all_abi = False
+      mock_global_args.experimental_coverage = False
+      mock_global_args.code_under_test = None
+      mock_global_args.dry_run = False
+      mock_global_args.wait_for_debugger = False
       mock_global_args.class_level_report = False
       mock_global_args.request_upload_result = False
       mock_global_args.disable_upload_result = False
@@ -1268,6 +1280,113 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
       mock_local_detect_event.assert_called_once()
     finally:
       os.unlink(f_path)
+
+  @mock.patch('atest.instrumentation_test_fast_run.install_apk')
+  @mock.patch('atest.instrumentation_test_fast_run._get_apk_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_instrumentation_runner_from_apk'
+  )
+  @mock.patch('atest.instrumentation_test_fast_run._get_config_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._is_hidden_api_checks_disabled'
+  )
+  def test__run_single_module_skip_install(
+      self,
+      mock_hidden_api,
+      mock_get_config,
+      mock_get_runner,
+      mock_get_apk,
+      mock_install,
+  ):
+    mock_get_apk.return_value = '/path/to/apk'
+    mock_runner = mock.MagicMock()
+    mock_get_runner.return_value = mock_runner
+    mock_get_config.return_value = '/path/to/config'
+    mock_hidden_api.return_value = False
+
+    exit_code = instrumentation_test_fast_run._run_single_module(
+        'my_module',
+        ['filter'],
+        'arm64-v8a',
+        '/path/to/out',
+        should_install=False,
+    )
+
+    self.assertEqual(exit_code, 0)
+    mock_install.assert_not_called()
+    mock_runner.run.assert_called_once()
+
+  @mock.patch('atest.instrumentation_test_fast_run.install_apk')
+  @mock.patch('atest.instrumentation_test_fast_run._get_apk_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_instrumentation_runner_from_apk'
+  )
+  @mock.patch('atest.instrumentation_test_fast_run._get_config_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._is_hidden_api_checks_disabled'
+  )
+  def test__run_single_module_do_install(
+      self,
+      mock_hidden_api,
+      mock_get_config,
+      mock_get_runner,
+      mock_get_apk,
+      mock_install,
+  ):
+    mock_get_apk.return_value = '/path/to/apk'
+    mock_runner = mock.MagicMock()
+    mock_get_runner.return_value = mock_runner
+    mock_get_config.return_value = '/path/to/config'
+    mock_hidden_api.return_value = False
+    mock_install.return_value = True
+
+    exit_code = instrumentation_test_fast_run._run_single_module(
+        'my_module',
+        ['filter'],
+        'arm64-v8a',
+        '/path/to/out',
+        should_install=True,
+    )
+
+    self.assertEqual(exit_code, 0)
+    mock_install.assert_called_once_with('/path/to/apk', 'my_module')
+    mock_runner.run.assert_called_once()
+
+  @mock.patch('atest.instrumentation_test_fast_run.install_apk')
+  @mock.patch('atest.instrumentation_test_fast_run._get_apk_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_instrumentation_runner_from_apk'
+  )
+  @mock.patch('atest.instrumentation_test_fast_run._get_config_path')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._is_hidden_api_checks_disabled'
+  )
+  def test__run_single_module_default_install(
+      self,
+      mock_hidden_api,
+      mock_get_config,
+      mock_get_runner,
+      mock_get_apk,
+      mock_install,
+  ):
+    mock_get_apk.return_value = '/path/to/apk'
+    mock_runner = mock.MagicMock()
+    mock_get_runner.return_value = mock_runner
+    mock_get_config.return_value = '/path/to/config'
+    mock_hidden_api.return_value = False
+    mock_install.return_value = True
+
+    exit_code = instrumentation_test_fast_run._run_single_module(
+        'my_module',
+        ['filter'],
+        'arm64-v8a',
+        '/path/to/out',
+        should_install=True,
+    )
+
+    self.assertEqual(exit_code, 0)
+    mock_install.assert_called_once_with('/path/to/apk', 'my_module')
+    mock_runner.run.assert_called_once()
 
 
 if __name__ == '__main__':

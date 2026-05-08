@@ -448,7 +448,7 @@ def install_apk(apk_path: str, module_name: str) -> bool:
     return False
 
 
-def execute(test_infos: List[test_info.TestInfo]) -> int:
+def execute(test_infos: List[test_info.TestInfo], should_install: bool) -> int:
   """Executes the Fast Run flow for instrumentation tests.
 
   Args:
@@ -474,7 +474,7 @@ def execute(test_infos: List[test_info.TestInfo]) -> int:
   overall_exit_code = ExitCode.SUCCESS
   for module_name, tf_strings in module_filters.items():
     overall_exit_code |= _run_single_module(
-        module_name, tf_strings, primary_abi, out_dir
+        module_name, tf_strings, primary_abi, out_dir, should_install
     )
 
   return overall_exit_code
@@ -668,7 +668,11 @@ def _group_filters_by_module(test_infos: List[test_info.TestInfo]) -> dict:
 
 
 def _run_single_module(
-    module_name: str, tf_strings: List[str], primary_abi: str, out_dir: str
+    module_name: str,
+    tf_strings: List[str],
+    primary_abi: str,
+    out_dir: str,
+    should_install: bool,
 ) -> int:
   """Execute fast run for a single module.
 
@@ -694,8 +698,9 @@ def _run_single_module(
     )
     return ExitCode.TEST_FAILURE
 
-  if not install_apk(apk_path, module_name):
-    return ExitCode.TEST_FAILURE
+  if should_install:
+    if not install_apk(apk_path, module_name):
+      return ExitCode.TEST_FAILURE
 
   config_path = _get_config_path(module_name, out_dir, apk_path)
   disable_hidden_api_checks = _is_hidden_api_checks_disabled(config_path)
