@@ -847,9 +847,29 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     # host jars break the test.
     build_req |= self._get_host_framework_targets()
 
+    # Add ravenwood-runtime if there is any ravenwood test.
+    if not self._no_build_ravenwood_runtime() and self._has_ravenwood_test(
+        test_infos
+    ):
+      build_req.add(constants.RAVENWOOD_RUNTIME)
+
     if not self._skip_test_build:
       build_req |= trb.gather_build_targets(test_infos)
     return build_req
+
+  def _has_ravenwood_test(self, test_infos: List[test_info.TestInfo]) -> bool:
+    """Checks whether there is any ravenwood test in the test_infos."""
+    for t_info in test_infos:
+      mod_info = self.module_info.get_module_info(t_info.module_name)
+      if mod_info and self.module_info.is_ravenwood_test(mod_info):
+        return True
+    return False
+
+  def _no_build_ravenwood_runtime(self) -> bool:
+    """Return if the no_build_ravenwood_runtime option is set"""
+    return getattr(
+        atest_configs.GLOBAL_ARGS, 'no_build_ravenwood_runtime', False
+    )
 
   def _get_test_runner_reqs_minimal(
       self, test_infos: List[test_info.TestInfo]
@@ -864,6 +884,12 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
     build_targets = {t.name() for t in build_targets}
     runtime_targets = list(dict.fromkeys(runtime_targets))
+
+    # Add ravenwood-runtime if there is any ravenwood test.
+    if not self._no_build_ravenwood_runtime() and self._has_ravenwood_test(
+        test_infos
+    ):
+      build_targets.add(constants.RAVENWOOD_RUNTIME)
 
     return build_targets, runtime_targets
 

@@ -232,6 +232,7 @@ CTS_JAR = 'cts-tradefed'
 
 # ATest TF
 ATEST_TF_MODULE = 'atest-tradefed'
+RAVENWOOD_RUNTIME = 'ravenwood-runtime'
 
 # Atest index path and relative dirs/caches.
 INDEX_DIR = os.path.join(os.getenv(ANDROID_HOST_OUT, ''), 'indices')

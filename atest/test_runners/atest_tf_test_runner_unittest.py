@@ -2297,6 +2297,63 @@ class DevicelessTestTest(module_info_unittest_base.ModuleInfoTest):
 
     self.assertContainsSubset(expect_deps, deps)
 
+  def test_ravenwood_runtime_is_added_to_build_targets(self):
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    # Mock is_ravenwood_test to return True for our test
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info
+    )
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertIn(constants.RAVENWOOD_RUNTIME, deps)
+
+  def test_ravenwood_runtime_is_added_to_minimal_build_targets(self):
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+    )
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertIn(constants.RAVENWOOD_RUNTIME, deps)
+
+  @mock.patch('atest.atest_configs.GLOBAL_ARGS')
+  def test_ravenwood_runtime_is_not_added_to_build_targets_when_disabled(
+      self, mock_global_args
+  ):
+    mock_global_args.no_build_ravenwood_runtime = True
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner('result_dir', {}, mod_info)
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertNotIn(constants.RAVENWOOD_RUNTIME, deps)
+
 
 class TestExtraArgsToTfArgs(unittest.TestCase):
   """Tests for extra_args_to_tf_args function."""

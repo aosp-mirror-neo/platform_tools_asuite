@@ -600,6 +600,16 @@ def create_atest_arg_parser():
       ),
   )
 
+  parser.add_argument(
+      '--no-build-ravenwood-runtime',
+      action='store_true',
+      default=False,
+      help=(
+          'Disable automatic building of ravenwood-runtime when running a'
+          ' Ravenwood test.'
+      ),
+  )
+
   # This arg actually doesn't consume anything, it's primarily used for
   # the help description and creating custom_args in the NameSpace object.
   parser.add_argument(

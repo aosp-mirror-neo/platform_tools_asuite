@@ -332,6 +332,12 @@ class AtestUnittests(unittest.TestCase):
 
 class AtestMainUnitTests(unittest.TestCase):
 
+  def test_no_build_ravenwood_runtime_arg(self):
+    """Test that --no-build-ravenwood-runtime is correctly parsed."""
+    parser = arg_parser.create_atest_arg_parser()
+    args = parser.parse_args(['--no-build-ravenwood-runtime'])
+    self.assertTrue(args.no_build_ravenwood_runtime)
+
   def test_performance_tests_inject_default_args(self):
     non_perf_test_info = test_info.TestInfo(
         'some_module',
