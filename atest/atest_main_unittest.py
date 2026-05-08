@@ -378,6 +378,22 @@ class AtestMainUnitTests(unittest.TestCase):
 
     self.assertIsNone(pseudo_atest_main._run_build_step())
 
+  def test_get_build_targets_fallback(self):
+    """Test _get_build_targets when fast run falls back to normal mode."""
+    pseudo_atest_main = atest_main._AtestMain(argv=['--fast-run'])
+    pseudo_atest_main._args = atest_main._parse_args(argv=['--fast-run'])
+    # Simulate fallback by setting instance variable to False while args remains True
+    pseudo_atest_main._use_fast_run = False
+
+    mock_plan = mock.MagicMock()
+    mock_plan.required_build_targets.return_value = {'normal_mode_target'}
+    pseudo_atest_main._test_execution_plan = mock_plan
+
+    targets = pseudo_atest_main._get_build_targets()
+
+    self.assertIn('normal_mode_target', targets)
+    self.assertNotIn('adb', targets)
+
   @mock.patch.object(atest_utils, 'build')
   @mock.patch.object(atest_utils, 'detect_unknown_targets')
   @mock.patch.object(atest_main._AtestMain, '_get_build_targets')

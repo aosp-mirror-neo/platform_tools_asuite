@@ -728,6 +728,7 @@ class _AtestMain:
     self._steps: Steps = None
     self._results_dir: str = None
     self._mod_info: module_info.ModuleInfo = None
+    self._use_fast_run: bool = False
     self._test_infos: list[test_info.TestInfo] = None
     self._test_execution_plan: _TestExecutionPlan = None
 
@@ -1251,7 +1252,7 @@ class _AtestMain:
 
   def _get_build_targets(self) -> set[str]:
     """Gets the build targets."""
-    if self._args.fast_run:
+    if self._use_fast_run:
       build_targets = instrumentation_test_fast_run.get_build_targets(
           self._test_infos, self._mod_info
       )
@@ -1616,12 +1617,8 @@ class _AtestMain:
       if error_code is not None:
         return error_code
 
-      if self._steps.build:
-        error_code = self._run_build_step()
-        if error_code is not None:
-          return error_code
-
-      if self._args.fast_run:
+      self._use_fast_run = self._args.fast_run
+      if self._use_fast_run:
         _, not_supported_test_infos = (
             instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
                 self._test_infos, self._mod_info
@@ -1633,6 +1630,7 @@ class _AtestMain:
               f"{', '.join([t_info.test_name for t_info in not_supported_test_infos])}"
               '. Falling back to normal mode.'
           )
+          self._use_fast_run = False
         else:
           atest_utils.colorful_print(
               '\nRunning tests in fast mode is still experimental, currently'
@@ -1641,8 +1639,16 @@ class _AtestMain:
               ' to us.\n',
               constants.YELLOW,
           )
-          return self._run_fast_instrumentation_tests()
-      else:
+
+      if self._steps.build:
+        error_code = self._run_build_step()
+        if error_code is not None:
+          return error_code
+
+      if self._use_fast_run:
+        return self._run_fast_instrumentation_tests()
+
+      if not self._use_fast_run:
         if rollout_control.fast_run_banner_display.is_enabled():
           if self._test_infos:
             supported_test_infos, not_supported_test_infos = (
