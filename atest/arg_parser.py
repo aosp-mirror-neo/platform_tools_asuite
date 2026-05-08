@@ -591,11 +591,12 @@ def create_atest_arg_parser():
   )
 
   parser.add_argument(
-      '--experimental-fast-run',
+      '--fast-run',
       action='store_true',
       help=(
-          'Run tests (currently instrumentation tests only) in fast run mode'
-          ' by bypassing TradeFed.'
+          'Experimental feature to run tests directly skipping all'
+          ' non-necessary steps. Currently only supporting instrumentation'
+          ' tests without test config.'
       ),
   )
 

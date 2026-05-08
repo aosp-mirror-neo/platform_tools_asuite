@@ -497,7 +497,7 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch.object(
       rollout_control.early_device_check, 'is_enabled', return_value=False
   )
-  def test_run_all_steps_experimental_fast_run_supported(
+  def test_run_all_steps_fast_run_supported(
       self,
       _mock_early_check,
       _mock_start_acloud,
@@ -510,13 +510,13 @@ class AtestMainUnitTests(unittest.TestCase):
       mock_is_supported,
       mock_partition,
   ):
-    """Test _run_all_steps with experimental_fast_run enabled and supported tests."""
+    """Test _run_all_steps with fast_run enabled and supported tests."""
     mock_is_supported.return_value = True
     mock_run_fast.return_value = 0
     mock_partition.return_value = ([mock.Mock(test_name='test1')], [])
 
-    atest = atest_main._AtestMain(['atest', '--experimental-fast-run'])
-    atest._args = atest_main._parse_args(argv=['--experimental-fast-run'])
+    atest = atest_main._AtestMain(['atest', '--fast-run'])
+    atest._args = atest_main._parse_args(argv=['--fast-run'])
     atest._test_infos = [mock.Mock(test_name='test1')]
     atest._steps = mock.Mock(build=True)
 
@@ -547,7 +547,7 @@ class AtestMainUnitTests(unittest.TestCase):
       rollout_control.early_device_check, 'is_enabled', return_value=False
   )
   @mock.patch('logging.error')
-  def test_run_all_steps_experimental_fast_run_not_supported(
+  def test_run_all_steps_fast_run_not_supported(
       self,
       mock_log_error,
       _mock_early_check,
@@ -560,11 +560,11 @@ class AtestMainUnitTests(unittest.TestCase):
       mock_run_fast,
       mock_is_supported,
   ):
-    """Test _run_all_steps with experimental_fast_run enabled and unsupported tests."""
+    """Test _run_all_steps with fast_run enabled and unsupported tests."""
     mock_is_supported.return_value = False
 
-    atest = atest_main._AtestMain(['atest', '--experimental-fast-run'])
-    atest._args = atest_main._parse_args(argv=['--experimental-fast-run'])
+    atest = atest_main._AtestMain(['atest', '--fast-run'])
+    atest._args = atest_main._parse_args(argv=['--fast-run'])
     atest._test_infos = [mock.Mock(test_name='test1')]
     atest._steps = mock.Mock(build=True)
 

@@ -1611,7 +1611,7 @@ class _AtestMain:
       is_b_specified = (
           self._args.steps and constants.BUILD_STEP in self._args.steps
       )
-      if self._args.experimental_fast_run and not is_b_specified:
+      if self._args.fast_run and not is_b_specified:
         self._steps.build = False
 
       if self._steps.build:
@@ -1619,7 +1619,7 @@ class _AtestMain:
         if error_code is not None:
           return error_code
 
-      if self._args.experimental_fast_run:
+      if self._args.fast_run:
         _, not_supported_test_infos = (
             instrumentation_test_fast_run.partition_test_infos_by_fast_run_support(
                 self._test_infos, self._mod_info
@@ -1640,8 +1640,7 @@ class _AtestMain:
         )
         if not is_b_specified:
           atest_utils.colorful_print(
-              'If you need to rebuild the test, please run'
-              ' --experimental-fast-run -b.',
+              'If you need to rebuild the test, please run --fast-run -b.',
               constants.CYAN,
           )
         return self._run_fast_instrumentation_tests()
@@ -1658,8 +1657,8 @@ class _AtestMain:
                   'We detected that the instrumentation tests'
                   f' ({", ".join([t_info.test_name for t_info in supported_test_infos])})'
                   ' support fast run mode. If you would like to try fast run'
-                  ' mode, please add `--experimental-fast-run` flag to the'
-                  ' command when running these tests.\n'
+                  ' mode, please add `--fast-run` flag to the command when'
+                  ' running these tests.\n'
               )
 
       acloud_status = self._check_acloud_status()

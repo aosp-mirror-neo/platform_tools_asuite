@@ -636,10 +636,7 @@ def _get_apk_path(
   logging.debug('apk_path: %s', apk_path)
 
   if not os.path.exists(apk_path):
-    if (
-        atest_configs.GLOBAL_ARGS
-        and atest_configs.GLOBAL_ARGS.experimental_fast_run
-    ):
+    if atest_configs.GLOBAL_ARGS and atest_configs.GLOBAL_ARGS.fast_run:
       atest_utils.print_and_log_error(
           f'APK not found for {module_name} at {apk_path}'
       )
