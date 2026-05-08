@@ -33,9 +33,26 @@ class BannerPrinterTest(fake_filesystem_unittest.TestCase):
     printer_1 = banner.BannerPrinter(self.config_dir)
     printer_1.register('banner message1')
     printer_1.print(print_func=print_func, date_supplier=date_supplier)
+
+    printer_2 = banner.BannerPrinter(self.config_dir)
+    printer_2.register('banner message1')
+    printer_2.print(print_func=print_func, date_supplier=date_supplier)
+
+    self.assertCountEqual(printed_banners, ['banner message1'])
+
+  def test_print_different_message_today_prints(self):
+    printed_banners = []
+    print_func = lambda m: printed_banners.append(m)
+    date_supplier = lambda: '2024-04-16'
+    printer_1 = banner.BannerPrinter(self.config_dir)
+    printer_1.register('banner message1')
+    printer_1.print(print_func=print_func, date_supplier=date_supplier)
+
     printer_2 = banner.BannerPrinter(self.config_dir)
     printer_2.register('banner message2')
 
     printer_2.print(print_func=print_func, date_supplier=date_supplier)
 
-    self.assertCountEqual(printed_banners, ['banner message1'])
+    self.assertCountEqual(
+        printed_banners, ['banner message1', 'banner message2']
+    )

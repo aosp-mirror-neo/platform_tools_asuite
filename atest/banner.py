@@ -53,13 +53,13 @@ class BannerHistory:
     self._history_file = history_file
     self._history = history
 
-  def get_last_banner_prompt_date(self) -> str:
+  def get_last_banner_prompt_date(self, message: str) -> str:
     """Get the last date when banner was prompt."""
-    return self._history.get(BannerHistory._LAST_BANNER_PROMPT_DATE, '')
+    return self._history.get(message, '')
 
-  def set_last_banner_prompt_date(self, prompt_date: str) -> None:
+  def set_last_banner_prompt_date(self, prompt_date: str, message: str) -> None:
     """Set the last date when banner was prompt."""
-    self._history[BannerHistory._LAST_BANNER_PROMPT_DATE] = prompt_date
+    self._history[message] = prompt_date
     self._history_file.write_text(
         json.dumps(self._history, indent=2), encoding='utf-8'
     )
@@ -98,10 +98,10 @@ class BannerPrinter:
 
     today = date_supplier()
     history = BannerHistory.create(self._config_dir)
-    if history.get_last_banner_prompt_date() == today:
-      return
 
     for message in self._messages:
-      print_func(message)
+      if history.get_last_banner_prompt_date(message) == today:
+        continue
 
-    history.set_last_banner_prompt_date(today)
+      print_func(message)
+      history.set_last_banner_prompt_date(today, message)
