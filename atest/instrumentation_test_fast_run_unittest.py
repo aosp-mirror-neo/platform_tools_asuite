@@ -399,6 +399,35 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
           )
       )
 
+  def test_is_instrumentation_fast_run_supported_with_tf_debug(self):
+    """Test when tf-debug is specified."""
+    t_info = test_info.TestInfo(
+        test_name='my_test_module',
+        test_runner='runner',
+        build_targets=set(),
+    )
+    mock_mod_info = mock.MagicMock()
+
+    with mock.patch('atest.atest_configs.GLOBAL_ARGS') as mock_global_args:
+      mock_global_args.tf_debug = 12345
+      mock_global_args.tf_template = None
+      mock_global_args.use_tf_min_base_template = False
+      mock_global_args.sharding = 0
+      mock_global_args.collect_tests_only = False
+      mock_global_args.iterations = 0
+      mock_global_args.rerun_until_failure = 0
+      mock_global_args.retry_any_failure = 0
+      mock_global_args.user_type = None
+      mock_global_args.instant = False
+      mock_global_args.annotation_filter = None
+      mock_global_args.custom_args = []
+
+      self.assertFalse(
+          instrumentation_test_fast_run.is_instrumentation_fast_run_supported(
+              t_info, mock_mod_info
+          )
+      )
+
   @mock.patch('subprocess.check_output')
   def test__get_primary_abi(self, mock_check_output):
     """Test _get_primary_abi function."""

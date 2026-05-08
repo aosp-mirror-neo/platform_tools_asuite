@@ -240,11 +240,30 @@ def is_instrumentation_fast_run_supported(
       the extracted runner name is not empty, and the module has an
       auto-generated test config.
   """
-  if atest_configs.GLOBAL_ARGS and atest_configs.GLOBAL_ARGS.custom_args:
-    logging.debug(
-        'Fast run mode does not support custom arguments passed after "--".'
-    )
-    return False
+  if atest_configs.GLOBAL_ARGS:
+    gargs = atest_configs.GLOBAL_ARGS
+    if (
+        gargs.tf_debug
+        or gargs.tf_template
+        or gargs.use_tf_min_base_template
+        or gargs.sharding
+        or gargs.collect_tests_only
+        or gargs.iterations
+        or gargs.rerun_until_failure
+        or gargs.retry_any_failure
+        or gargs.user_type
+        or gargs.instant
+        or gargs.annotation_filter
+    ):
+      logging.debug(
+          'Fast run mode does not support TradeFed related arguments.'
+      )
+      return False
+    if gargs.custom_args:
+      logging.debug(
+          'Fast run mode does not support custom arguments passed after "--".'
+      )
+      return False
   if t_info.mainline_modules:
     logging.debug(
         'Fast run mode does not support mainline modules yet for %s.',
