@@ -417,12 +417,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       if logstorage_utils.is_background_upload_enabled(extra_args):
         _, inv = self._get_upload_flow_result(extra_args, block=False)
         if inv:
-          print(
-              'Test Results are being uploaded to %s in the background.'
-              % atest_utils.mark_green(
-                  constants.RESULT_LINK % inv['invocationId']
-              )
+          reporter.test_result_link = (
+              constants.RESULT_LINK % inv['invocationId']
           )
+          reporter.is_background_upload = True
           background_uploader.start(
               self.results_dir, metrics.get_run_id(), extra_args
           )
