@@ -1040,7 +1040,7 @@ class AtestMainUnitTests(unittest.TestCase):
 
     mock_load_cache.side_effect = [['test_info_a'], ['test_info_b']]
 
-    self.assertIsNone(pseudo_atest_main._perform_early_device_check())
+    self.assertTrue(pseudo_atest_main._perform_early_device_check())
 
     mock_validate.assert_called_once_with(
         pseudo_atest_main._args,
@@ -1183,7 +1183,7 @@ class AtestMainUnitTests(unittest.TestCase):
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     pseudo_atest_main._args = atest_main._parse_args(argv=[])
     pseudo_atest_main._steps = atest_main.parse_steps(pseudo_atest_main._args)
-    self.assertIsNone(pseudo_atest_main._perform_early_device_check())
+    self.assertTrue(pseudo_atest_main._perform_early_device_check())
     _mock_validate.assert_called_once_with(
         pseudo_atest_main._args, ['fake_test_info'], is_early_check=True
     )
@@ -1212,11 +1212,11 @@ class AtestMainUnitTests(unittest.TestCase):
     """Tests that async check does not signal when successful."""
     pseudo_atest_main = atest_main._AtestMain(argv=[])
     mock_queue = mock.MagicMock()
-    mock_perform.return_value = None
+    mock_perform.return_value = True
 
     pseudo_atest_main._async_early_device_check(mock_queue)
 
-    mock_queue.put.assert_not_called()
+    mock_queue.put.assert_called_once_with(True)
     mock_kill.assert_not_called()
 
   @mock.patch('os.kill')
@@ -1349,8 +1349,8 @@ class AtestMainUnitTests(unittest.TestCase):
 
     mock_queue = mock.MagicMock()
     mock_queue_cls.return_value = mock_queue
-    mock_queue.empty.return_value = False
-    mock_queue.get.return_value = ExitCode.DEVICE_NOT_FOUND
+    mock_queue.empty.side_effect = [False, True]
+    mock_queue.get_nowait.return_value = ExitCode.DEVICE_NOT_FOUND
 
     mock_proc = mock.MagicMock()
     mock_proc.is_alive.return_value = False

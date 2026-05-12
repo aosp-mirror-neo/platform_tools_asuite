@@ -110,6 +110,10 @@ _DRY_RUN_COMMAND_LOG_PREFIX = 'Internal run command from dry-run: '
 _SMART_TEST_SELECTION_FLAG = '--sts'
 
 
+# Global variable tracking if the early device check has successfully passed.
+_early_device_check_succeeded = False
+
+
 class _StreamToLogger:
   """A file like class to that redirect writes to a printer and logger."""
 
@@ -436,6 +440,9 @@ def _validate_adb_devices(args, test_infos, is_early_check=False):
     return
   if args.no_checking_device:
     return
+  if _early_device_check_succeeded and not is_early_check:
+    logging.debug('Skipping device check as it was verified early.')
+    return
   all_device_modes = {x.get_supported_exec_mode() for x in test_infos}
   # Only block testing if it is a device test.
   if constants.DEVICE_TEST in all_device_modes:
@@ -742,6 +749,7 @@ class _AtestMain:
     self._invocation_begin_time: float = None
     self._early_check_queue: multiprocessing.Queue = None
     self._early_check_proc: multiprocessing.Process = None
+    self._early_check_error: int | None = None
 
   def run(self):
     self._results_dir = make_test_run_dir()
@@ -1136,6 +1144,10 @@ class _AtestMain:
     if not self._test_infos:
       return ExitCode.TEST_NOT_FOUND
 
+    self._check_early_device_check_status()
+    if self._early_check_error is not None:
+      return self._early_check_error
+
     self._test_execution_plan = _TestExecutionPlan.create(
         args=self._args,
         test_infos=self._test_infos,
@@ -1476,6 +1488,26 @@ class _AtestMain:
 
     return None
 
+  def _check_early_device_check_status(self):
+    """Checks the early device check process status."""
+    if self._early_check_queue is None:
+      return
+
+    global _early_device_check_succeeded
+
+    try:
+      while not self._early_check_queue.empty():
+        status = self._early_check_queue.get_nowait()
+        if status is True:
+          logging.debug(
+              'Early device check succeeded. Skipping subsequent device checks.'
+          )
+          _early_device_check_succeeded = True
+        elif isinstance(status, int):
+          self._early_check_error = status
+    except queue.Empty:
+      pass
+
   def _perform_early_device_check(self) -> int | None:
     """Performs an early device check if required.
 
@@ -1517,7 +1549,7 @@ class _AtestMain:
               detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
               result=EarlyDeviceCheckCacheStat.TEST_INFO_CACHE_HIT,
           )
-          return None
+          return True
 
     if not atest_utils.get_product_out('module-info.json').is_file():
       logging.debug('No product out found, deferring early device check.')
@@ -1562,13 +1594,15 @@ class _AtestMain:
       )
 
     _validate_adb_devices(self._args, temp_test_infos, is_early_check=True)
-    return None
+    return True
 
   def _async_early_device_check(self, queue: multiprocessing.Queue):
     """Performs an early device check in a separate process."""
     try:
       exit_code = self._perform_early_device_check()
-      if exit_code is not None:
+      if exit_code is True:
+        queue.put(True)
+      elif exit_code is not None:
         queue.put(exit_code)
         os.kill(os.getppid(), signal.SIGINT)
     except SystemExit as e:
@@ -1612,11 +1646,9 @@ class _AtestMain:
 
     try:
       error_code = self._load_test_info_and_execution_plan()
-      if (
-          self._early_check_queue is not None
-          and not self._early_check_queue.empty()
-      ):
-        return self._early_check_queue.get()
+      self._check_early_device_check_status()
+      if self._early_check_error is not None:
+        return self._early_check_error
       if error_code is not None:
         return error_code
 
@@ -1690,6 +1722,9 @@ class _AtestMain:
         return acloud_status
 
       self._update_device_if_requested()
+
+      global _early_device_check_succeeded
+      _early_device_check_succeeded = False
 
       if self._steps.test and self._run_test_step() != ExitCode.SUCCESS:
         return ExitCode.TEST_FAILURE
