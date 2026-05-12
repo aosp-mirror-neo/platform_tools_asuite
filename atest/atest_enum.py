@@ -41,7 +41,7 @@ class FastRunSupportStat(IntEnum):
   """Enum for fast run support stat."""
 
   SUPPORTED_AND_NOT_REQUESTED = 1
-  UNSUPPORTED_AND_NOT_REQUESTED = 2
+  UNSUPPORTED_AND_NOT_REQUESTED = 2  # Deprecated.
   SUPPORTED_AND_REQUESTED = 3
   UNSUPPORTED_AND_REQUESTED = 4
 

@@ -1573,11 +1573,6 @@ class _AtestMain:
                   detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
                   result=FastRunSupportStat.SUPPORTED_AND_NOT_REQUESTED,
               )
-            else:
-              metrics.LocalDetectEvent(
-                  detect_type=DetectType.FAST_RUN_SUPPORT_STAT,
-                  result=FastRunSupportStat.UNSUPPORTED_AND_NOT_REQUESTED,
-              )
 
       acloud_status = self._check_acloud_status()
       if acloud_status:
