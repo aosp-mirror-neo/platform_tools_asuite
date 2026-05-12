@@ -228,6 +228,7 @@ class AtestUnittests(unittest.TestCase):
     _offline.return_value = True
 
     parsed_args = atest_main._parse_args([])
+    parsed_args.build_output = atest_utils.BuildOutputMode.STREAMED
     device_test_info = test_info.TestInfo(
         'mod',
         '',
@@ -238,12 +239,9 @@ class AtestUnittests(unittest.TestCase):
     )
     test_infos = [device_test_info]
 
-    self.assertRaises(
-        SystemExit,
-        atest_main._validate_exec_mode,
-        parsed_args,
-        test_infos,
-    )
+    atest_main._validate_exec_mode(parsed_args, test_infos)
+
+    self.assertEqual(parsed_args.build_output, atest_utils.BuildOutputMode.LOGGED)
 
   @mock.patch.object(atest_utils, 'are_all_devices_offline', autospec=True)
   @mock.patch.object(atest_utils, 'get_adb_devices', autospec=True)
@@ -1045,7 +1043,7 @@ class AtestMainUnitTests(unittest.TestCase):
     mock_validate.assert_called_once_with(
         pseudo_atest_main._args,
         ['test_info_a', 'test_info_b'],
-        is_early_check=True,
+        stage=atest_main.DeviceCheckStage.EARLY,
     )
     mock_get_product_out.assert_not_called()
 
@@ -1075,7 +1073,7 @@ class AtestMainUnitTests(unittest.TestCase):
     self.assertIsNone(pseudo_atest_main._perform_early_device_check())
 
     mock_validate.assert_called_once_with(
-        pseudo_atest_main._args, ['test_info_a'], is_early_check=True
+        pseudo_atest_main._args, ['test_info_a'], stage=atest_main.DeviceCheckStage.EARLY
     )
 
     mock_load_module_info.assert_called_once()
@@ -1185,7 +1183,7 @@ class AtestMainUnitTests(unittest.TestCase):
     pseudo_atest_main._steps = atest_main.parse_steps(pseudo_atest_main._args)
     self.assertTrue(pseudo_atest_main._perform_early_device_check())
     _mock_validate.assert_called_once_with(
-        pseudo_atest_main._args, ['fake_test_info'], is_early_check=True
+        pseudo_atest_main._args, ['fake_test_info'], stage=atest_main.DeviceCheckStage.EARLY
     )
 
   @mock.patch.object(
