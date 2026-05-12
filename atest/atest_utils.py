@@ -56,7 +56,7 @@ from atest.metrics import metrics_utils
 from atest.test_finders import test_info
 from atest.tf_proto import test_record_pb2
 
-DEFAULT_OUTPUT_ROLLING_LINES = 8
+DEFAULT_OUTPUT_ROLLING_LINES = 12
 _BASH_CLEAR_PREVIOUS_LINE_CODE = '\033[F\033[K'
 _BASH_RESET_CODE = '\033[0m'
 DIST_OUT_DIR = Path(
