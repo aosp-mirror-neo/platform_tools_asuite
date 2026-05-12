@@ -57,13 +57,13 @@ from atest import bug_detector
 from atest import cli_translator
 from atest import constants
 from atest import device_update
+from atest import early_device_check
 from atest import instrumentation_test_fast_run
 from atest import module_info
 from atest import result_reporter
 from atest import rollout_control
 from atest import test_runner_handler
 from atest.atest_enum import DetectType
-from atest.atest_enum import EarlyDeviceCheckCacheStat
 from atest.atest_enum import ExitCode
 from atest.atest_enum import FastRunSupportStat
 from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
@@ -109,19 +109,6 @@ _RESULTS_DIR_PRINT_PREFIX = 'Atest results and logs directory: '
 # Log prefix for dry-run run command. May be used in integration tests.
 _DRY_RUN_COMMAND_LOG_PREFIX = 'Internal run command from dry-run: '
 _SMART_TEST_SELECTION_FLAG = '--sts'
-
-
-@enum.unique
-class DeviceCheckStage(enum.Enum):
-  """Enum representing the stages of device checking."""
-
-  EARLY = 'early'
-  PRE_BUILD = 'pre_build'
-  PRE_TEST = 'pre_test'
-
-
-# Global variable tracking if the early device check has successfully passed.
-_early_device_check_succeeded = False
 
 
 class _StreamToLogger:
@@ -425,139 +412,17 @@ def _validate_exec_mode(
   # The 'adb' may not be available for the first repo sync or a clean build;
   # run `adb devices` in the build step again.
   if atest_utils.has_command('adb'):
-    _validate_adb_devices(args, test_infos, stage=DeviceCheckStage.PRE_BUILD)
+    early_device_check.validate_adb_devices(
+        args,
+        test_infos,
+        stage=early_device_check.DeviceCheckStage.PRE_BUILD,
+        test_requested=parse_steps(args).test,
+    )
   # In the case of '$atest <host-only>', we add --host to run on host-side.
   # The option should only be overridden if `host_tests` is not set.
   if not args.host and host_tests is None and not device_only_test_detected:
     logging.debug('Appending "--host" for a deviceless test...')
     args.host = host_only_test_detected
-
-
-def _validate_adb_devices(
-    args, test_infos, stage: DeviceCheckStage = DeviceCheckStage.PRE_BUILD
-) -> bool:
-  """Validate the availability of connected devices via adb command.
-
-  Exit the program with error code if device tests are requested but no device
-  is found.
-
-  Args:
-      args: parsed args object.
-      test_infos: A list of TestInfo objects.
-      stage: The stage of device check. Default to PRE_BUILD.
-
-  Returns:
-      bool: True if the check passes (or is bypassed/deferred), False if device
-            is offline/missing during EARLY/PRE_BUILD stage.
-  """
-  # No need to check device availability if the user does not acquire to test.
-  if not parse_steps(args).test:
-    return True
-  if args.no_checking_device:
-    return True
-  if _early_device_check_succeeded and stage != DeviceCheckStage.EARLY:
-    logging.debug('Skipping device check as it was verified early.')
-    return True
-  all_device_modes = {x.get_supported_exec_mode() for x in test_infos}
-  # Only block testing if it is a device test.
-  if constants.DEVICE_TEST in all_device_modes:
-    device_tests = [
-        x.test_name
-        for x in test_infos
-        if x.get_supported_exec_mode() != constants.DEVICELESS_TEST
-    ]
-
-
-    device_not_found = (
-        not any((args.host, args.start_avd, args.acloud_create))
-        and not atest_utils.get_adb_devices()
-    )
-    device_offline = False
-    if not device_not_found and atest_utils.are_all_devices_offline():
-      device_offline = True
-
-    if device_not_found or device_offline:
-      if device_not_found:
-        err_msg = (
-            f'{", ".join(device_tests)} require a device but no device is connected.'
-        )
-        exit_code = ExitCode.DEVICE_NOT_FOUND
-      else:
-        err_msg = (
-            f'{", ".join(device_tests)} require a device but all devices are offline.'
-        )
-        metrics.LocalDetectEvent(detect_type=DetectType.DEVICE_OFFLINE, result=1)
-        exit_code = ExitCode.DEVICE_OFFLINE
-
-      if stage == DeviceCheckStage.PRE_TEST:
-
-        atest_utils.colorful_print(
-            f'\nWARNING: {err_msg}',
-            constants.RED
-        )
-        prompt_msg = '\nPress "y" to proceed anyway, any other key to exit: '
-        if not _prompt_y_to_proceed(
-            atest_utils.colorize(prompt_msg, constants.YELLOW)
-        ):
-          _handle_no_device_error(err_msg, exit_code)
-      else:
-        # EARLY or PRE_BUILD stage
-        args.build_output = atest_utils.BuildOutputMode.LOGGED
-        atest_utils.update_build_env({
-            'BUILD_OUTPUT_MODE': atest_utils.BuildOutputMode.LOGGED.value,
-        })
-        atest_utils.colorful_print(
-            f'\nWARNING: {err_msg}',
-            constants.RED
-        )
-        atest_utils.colorful_print(
-            'Please prepare the device before the testing phase.\n',
-            constants.RED
-        )
-        return False
-
-  return True
-
-
-def _prompt_y_to_proceed(msg: str) -> bool:
-  """Prompts the user to press 'y' to proceed, without waiting for enter."""
-  print(msg, end='', flush=True)
-
-  if not sys.stdin.isatty():
-    # Fallback for non-interactive terminals
-    try:
-      return input().strip().lower() == 'y'
-    except (IOError, EOFError):
-      return False
-
-  try:
-    import termios
-    import tty
-
-    fd = sys.stdin.fileno()
-    old_settings = termios.tcgetattr(fd)
-    try:
-      tty.setraw(fd)
-      ch = sys.stdin.read(1)
-    finally:
-      termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-
-    print(ch) # Echo the character
-    return ch.lower() == 'y'
-  except Exception:
-    # Fallback if termios/tty fail
-    try:
-      return input().strip().lower() == 'y'
-    except (IOError, EOFError):
-      return False
-
-
-def _handle_no_device_error(err_msg, exit_code):
-  """Handles device related errors by logging, printing, and exiting."""
-  atest_utils.colorful_print(err_msg, constants.RED)
-  logging.debug(atest_utils.mark_red(constants.REQUIRE_DEVICES_MSG))
-  metrics_utils.send_exit_event(exit_code, logs=err_msg)
-  sys.exit(exit_code)
 
 
 def _validate_tm_tests_exec_mode(
@@ -1473,8 +1338,12 @@ class _AtestMain:
     Returns:
         Exit code.
     """
-    # Stop calling Tradefed if the tests require a device.
-    _validate_adb_devices(self._args, self._test_infos, stage=DeviceCheckStage.PRE_TEST)
+    early_device_check.validate_adb_devices(
+        self._args,
+        self._test_infos,
+        stage=early_device_check.DeviceCheckStage.PRE_TEST,
+        test_requested=self._steps.test,
+    )
 
     test_start = time.time()
     # Only send duration to metrics when no --build.
@@ -1565,8 +1434,6 @@ class _AtestMain:
     if self._early_check_queue is None:
       return
 
-    global _early_device_check_succeeded
-
     try:
       while not self._early_check_queue.empty():
         status = self._early_check_queue.get_nowait()
@@ -1574,10 +1441,11 @@ class _AtestMain:
           logging.debug(
               'Early device check succeeded. Skipping subsequent device checks.'
           )
-          _early_device_check_succeeded = True
+          early_device_check.set_early_device_check_succeeded(True)
         elif status is False:
           logging.debug(
-              'Early device check failed (device offline/missing). Setting build output to LOGGED.'
+              'Early device check failed (device offline/missing). Setting'
+              ' build output to LOGGED.'
           )
           self._args.build_output = atest_utils.BuildOutputMode.LOGGED
           self._update_build_env()
@@ -1586,100 +1454,12 @@ class _AtestMain:
     except queue.Empty:
       pass
 
-  def _perform_early_device_check(self) -> int | None:
-    """Performs an early device check if required.
-
-    Returns:
-        Exit code if devices are required but not available. None if the check
-        passes or is deferred.
-    """
-    skip_early_check = any([
-        self._args.host,
-        not self._steps.test,
-        self._args.no_checking_device,
-        self._args.collect_tests_only,
-        self._args.host_unit_test_only,
-        self._args.clear_cache,
-    ])
-    if skip_early_check:
-      logging.debug('Skipping early device check due to arguments.')
-      return None
-
-    if self._args.tests:
-      cached_test_infos = []
-      all_tests_cached = True
-
-      for test_ref in self._args.tests:
-        logging.debug('Loading test info cache for %s', test_ref)
-        test_infos = atest_utils.load_test_info_cache(test_ref)
-        if test_infos:
-          cached_test_infos.extend(test_infos)
-        else:
-          all_tests_cached = False
-
-      if cached_test_infos:
-        logging.debug('Using cached test infos for early device check.')
-        if not _validate_adb_devices(
-            self._args, cached_test_infos, stage=DeviceCheckStage.EARLY
-        ):
-          return False
-        if all_tests_cached:
-          metrics.LocalDetectEvent(
-              detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
-              result=EarlyDeviceCheckCacheStat.TEST_INFO_CACHE_HIT,
-          )
-          return True
-
-    if not atest_utils.get_product_out('module-info.json').is_file():
-      logging.debug('No product out found, deferring early device check.')
-      return None
-
-    logging.debug('Performing early device check.')
-    temp_mod_info = module_info.load(
-        force_build=False,
-        sqlite_module_cache=self._args.sqlite_module_cache,
-    )
-    if not temp_mod_info:
-      logging.debug('Could not load module info for early check, deferring.')
-      return None
-    translator = cli_translator.CLITranslator(
-        mod_info=temp_mod_info,
-        print_cache_msg=False,
-        host=self._args.host,
-        indexing_thread=None,
-        disable_prints=True,
-    )
-    try:
-      temp_test_infos = translator.translate(self._args)
-    except EOFError:
-      logging.debug(
-          'Ambiguous test reference during early device check. Deferring.'
-      )
-      return None
-
-    if not temp_test_infos:
-      logging.debug(
-          'No tests found in early translation, deferring device check.'
-      )
-      metrics.LocalDetectEvent(
-          detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
-          result=EarlyDeviceCheckCacheStat.CACHE_MISS,
-      )
-      return None
-    else:
-      metrics.LocalDetectEvent(
-          detect_type=DetectType.EARLY_DEVICE_CHECK_CACHE_STAT,
-          result=EarlyDeviceCheckCacheStat.MODULE_INFO_CACHE_HIT,
-      )
-
-    if not _validate_adb_devices(self._args, temp_test_infos, stage=DeviceCheckStage.EARLY):
-      return False
-    return True
-
   def _async_early_device_check(self, queue: multiprocessing.Queue):
     """Performs an early device check in a separate process."""
     try:
-      exit_code = self._perform_early_device_check()
+      exit_code = early_device_check.perform_early_device_check(
+          self._args, self._steps.test
+      )
       if exit_code is True:
         queue.put(True)
       elif exit_code is False:
