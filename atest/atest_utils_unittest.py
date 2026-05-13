@@ -1397,5 +1397,74 @@ FAILED            : 0
     self.assertEqual(flat[0].test_name, 'Module1')
 
 
+class RunLimitedOutputTest(unittest.TestCase):
+  """Tests run_limited_output function."""
+
+  @mock.patch('pty.openpty')
+  @mock.patch('subprocess.Popen')
+  @mock.patch('atest.atest_utils.stream_io_output')
+  @mock.patch('io.open')
+  @mock.patch('os.close')
+  def test_run_limited_output_with_pty(
+      self,
+      mock_close,
+      mock_io_open,
+      mock_stream_io_output,
+      mock_popen,
+      mock_openpty,
+  ):
+    """Test run_limited_output using PTY path."""
+    mock_openpty.return_value = (10, 20)  # controller_fd=10, subprocess_fd=20
+
+    mock_proc = mock.Mock()
+    mock_proc.wait.return_value = 0
+    mock_popen.return_value.__enter__.return_value = mock_proc
+
+    atest_utils.run_limited_output(['cmd'], env_vars={'EXISTING': 'val'})
+
+    # Check that SOONG_UI_TABLE_HEIGHT is set to '0'
+    expected_env = {'EXISTING': 'val', 'SOONG_UI_TABLE_HEIGHT': '0'}
+    mock_popen.assert_called_once_with(
+        ['cmd'],
+        stdout=20,
+        stderr=subprocess.STDOUT,
+        env=expected_env,
+        shell=False,
+        start_new_session=False,
+    )
+
+    # Check that subprocess fd is closed
+    mock_close.assert_any_call(20)
+
+    # Check that controller_file is opened on controller_fd (10)
+    mock_io_open.assert_called_once_with(10, 'r', encoding='utf-8', newline='')
+
+  @mock.patch('pty.openpty')
+  @mock.patch('subprocess.Popen')
+  @mock.patch('atest.atest_utils.stream_io_output')
+  def test_run_limited_output_fallback_on_pty_failure(
+      self, mock_stream_io_output, mock_popen, mock_openpty
+  ):
+    """Test run_limited_output fallback path when PTY initialization fails."""
+    mock_openpty.side_effect = AttributeError('pty not supported')
+
+    mock_proc = mock.Mock()
+    mock_proc.wait.return_value = 0
+    mock_popen.return_value.__enter__.return_value = mock_proc
+
+    atest_utils.run_limited_output(['cmd'], env_vars={'EXISTING': 'val'})
+
+    # Check that popen is called with PIPE
+    mock_popen.assert_called_once_with(
+        ['cmd'],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env={'EXISTING': 'val'},
+        shell=False,
+        start_new_session=False,
+        text=True,
+    )
+
+
 if __name__ == '__main__':
   unittest.main()

@@ -504,29 +504,99 @@ def run_limited_output(
       subprocess.CalledProcessError: When the command exits with a non-0
           exitcode.
   """
-  # Send stderr to stdout so we only have to deal with a single pipe.
-  with subprocess.Popen(
-      cmd,
-      stdout=subprocess.PIPE,
-      stderr=subprocess.STDOUT,
-      env=env_vars,
-      shell=shell,
-      start_new_session=start_new_session,
-      text=True,
-  ) as proc:
-    full_output_receiver = io.StringIO()
-    stream_io_output(
-        proc.stdout,
-        DEFAULT_OUTPUT_ROLLING_LINES,
-        full_output_receiver,
-        _original_sys_stdout,
-        log_file_path=log_file_path,
-    )
-    returncode = proc.wait()
-    if returncode:
-      raise subprocess.CalledProcessError(
-          returncode, cmd, full_output_receiver.getvalue()
+  # Attempt to use PTY for beautiful real-time build progress. Fall back to
+  # standard pipes if pty is not supported or fails to initialize.
+  use_pty = False
+  try:
+    import pty
+    import errno
+
+    controller_fd, subprocess_fd = pty.openpty()
+    use_pty = True
+  except (ImportError, AttributeError):
+    pass
+
+  if use_pty:
+
+    class PtyReader:
+
+      def __init__(self, file_obj):
+        self.file_obj = file_obj
+
+      def readline(self, *args, **kwargs):
+        try:
+          return self.file_obj.readline(*args, **kwargs)
+        except OSError as e:
+          if e.errno == errno.EIO:
+            return ''
+          raise
+
+      def close(self):
+        self.file_obj.close()
+
+    env_vars = dict(env_vars) if env_vars else os.environ.copy()
+    env_vars['SOONG_UI_TABLE_HEIGHT'] = '0'
+
+    try:
+      with subprocess.Popen(
+          cmd,
+          stdout=subprocess_fd,
+          stderr=subprocess.STDOUT,
+          env=env_vars,
+          shell=shell,
+          start_new_session=start_new_session,
+      ) as proc:
+        os.close(subprocess_fd)
+        subprocess_fd = None
+
+        controller_file = io.open(
+            controller_fd, 'r', encoding='utf-8', newline=''
+        )
+        pty_reader = PtyReader(controller_file)
+
+        full_output_receiver = io.StringIO()
+        stream_io_output(
+            pty_reader,
+            DEFAULT_OUTPUT_ROLLING_LINES,
+            full_output_receiver,
+            _original_sys_stdout,
+            log_file_path=log_file_path,
+        )
+        returncode = proc.wait()
+        if returncode:
+          raise subprocess.CalledProcessError(
+              returncode, cmd, full_output_receiver.getvalue()
+          )
+    finally:
+      if subprocess_fd is not None:
+        try:
+          os.close(subprocess_fd)
+        except OSError:
+          pass
+  else:
+    # Send stderr to stdout so we only have to deal with a single pipe.
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env_vars,
+        shell=shell,
+        start_new_session=start_new_session,
+        text=True,
+    ) as proc:
+      full_output_receiver = io.StringIO()
+      stream_io_output(
+          proc.stdout,
+          DEFAULT_OUTPUT_ROLLING_LINES,
+          full_output_receiver,
+          _original_sys_stdout,
+          log_file_path=log_file_path,
       )
+      returncode = proc.wait()
+      if returncode:
+        raise subprocess.CalledProcessError(
+            returncode, cmd, full_output_receiver.getvalue()
+        )
 
 
 def get_build_out_dir(*joinpaths) -> Path:
