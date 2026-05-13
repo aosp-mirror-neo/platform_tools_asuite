@@ -710,7 +710,10 @@ def _run_build_cmd(
   logging.debug('Executing command: %s', cmd)
   build_profiler = _build_env_profiling()
   try:
-    if env_vars.get('BUILD_OUTPUT_MODE') == BuildOutputMode.STREAMED.value:
+    if (
+        env_vars.get('BUILD_OUTPUT_MODE') == BuildOutputMode.STREAMED.value
+        or is_agentic_invocation()
+    ):
       print()
       subprocess.check_call(cmd, stderr=subprocess.STDOUT, env=env_vars)
     else:
