@@ -765,6 +765,10 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     mock_thread.join.assert_called_once_with()
 
   @mock.patch(
+      'atest.logstorage.logstorage_utils.is_upload_enabled',
+      return_value=False,
+  )
+  @mock.patch(
       'atest.logstorage.logstorage_utils.is_background_upload_enabled',
       return_value=True,
   )
@@ -785,6 +789,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
       mock_run_pretty,
       mock_get_result,
       mock_bg_enabled,
+      mock_upload_enabled,
   ):
     """Test run_tests skips upload when setup is not ready."""
     mock_reporter = mock.Mock()
