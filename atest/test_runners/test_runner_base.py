@@ -187,14 +187,14 @@ class TestRunnerBase:
         logging.debug('Subproc already terminated, skipping')
       finally:
         full_output = ''
-        if self._subprocess_stdout:
+        if self._subprocess_stdout and not self._subprocess_stdout.closed:
           full_output = self._subprocess_stdout.read()
         elif self.test_log_file:
-          with open(self.test_log_file.name, 'r') as f:
+          with open(self.test_log_file.name, 'r', encoding='utf-8') as f:
             full_output = f.read()
         if full_output:
           print(atest_utils.mark_red('Unexpected Issue. Raw Output:'))
-          print(full_output)
+          print(str(full_output).replace('\\n', '\n'))
         # Ignore socket.recv() raising due to ctrl-c
         if not error.args or error.args[0] != errno.EINTR:
           raise error

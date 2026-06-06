@@ -16,6 +16,7 @@
 
 """Unittests for cli_translator."""
 
+import copy
 from importlib import reload
 from io import StringIO
 import json
@@ -31,10 +32,14 @@ from atest import atest_utils
 from atest import cli_translator as cli_t
 from atest import constants
 from atest import module_info
+from atest import rollout_control
 from atest import test_finder_handler
 from atest import test_mapping
 from atest import unittest_constants as uc
 from atest import unittest_utils
+from atest.acme import acme_utils
+from atest.acme import run_affected_triggers_mode
+from atest.acme import run_direct_mode
 from atest.metrics import metrics
 from atest.test_finders import module_finder
 from atest.test_finders import test_finder_base
@@ -65,7 +70,10 @@ HOST_OUT_DIR = os.path.join(BUILD_TOP_DIR, 'out/host/linux-x86')
 
 # pylint: disable=unused-argument
 def gettestinfos_side_effect(
-    test_names, test_mapping_test_details=None, is_rebuild_module_info=False
+    _self,
+    test_names,
+    test_mapping_test_details=None,
+    is_rebuild_module_info=False,
 ):
   """Mock return values for _get_test_info."""
   test_infos = []
@@ -90,7 +98,7 @@ class CLITranslatorUnittests(unittest.TestCase):
     self.ctr = cli_t.CLITranslator()
 
     # Create a mock of args.
-    self.args = arg_parser.create_atest_arg_parser().parse_args()
+    self.args = arg_parser.create_atest_arg_parser().parse_args([])
     self.args.tests = []
     # Test mapping related args
     self.args.test_mapping = False
@@ -106,12 +114,18 @@ class CLITranslatorUnittests(unittest.TestCase):
     """Run after execution of every test"""
     reload(uc)
 
-  @mock.patch.object(atest_utils, 'update_test_info_cache')
-  @mock.patch('builtins.input', return_value='n')
-  @mock.patch.object(module_finder.ModuleFinder, 'find_test_by_module_name')
-  @mock.patch.object(module_finder.ModuleFinder, 'get_fuzzy_searching_results')
-  @mock.patch.object(metrics, 'FindTestFinishEvent')
-  @mock.patch.object(test_finder_handler, 'get_find_methods_for_test')
+  @mock.patch.object(atest_utils, 'update_test_info_cache', autospec=True)
+  @mock.patch('builtins.input', return_value='n', autospec=True)
+  @mock.patch.object(
+      module_finder.ModuleFinder, 'find_test_by_module_name', autospec=True
+  )
+  @mock.patch.object(
+      module_finder.ModuleFinder, 'get_fuzzy_searching_results', autospec=True
+  )
+  @mock.patch.object(metrics, 'FindTestFinishEvent', autospec=True)
+  @mock.patch.object(
+      test_finder_handler, 'get_find_methods_for_test', autospec=True
+  )
   # pylint: disable=too-many-locals
   def test_get_test_infos(
       self,
@@ -198,9 +212,11 @@ class CLITranslatorUnittests(unittest.TestCase):
             test_detail2.options, test_info.data[constants.TI_MODULE_ARG]
         )
 
-  @mock.patch.object(atest_utils, 'update_test_info_cache')
-  @mock.patch.object(metrics, 'FindTestFinishEvent')
-  @mock.patch.object(test_finder_handler, 'get_find_methods_for_test')
+  @mock.patch.object(atest_utils, 'update_test_info_cache', autospec=True)
+  @mock.patch.object(metrics, 'FindTestFinishEvent', autospec=True)
+  @mock.patch.object(
+      test_finder_handler, 'get_find_methods_for_test', autospec=True
+  )
   def test_get_test_infos_2(
       self, mock_getfindmethods, _metrics, _mock_update_test_info
   ):
@@ -261,9 +277,28 @@ class CLITranslatorUnittests(unittest.TestCase):
             test_detail2.options, test_info.data[constants.TI_MODULE_ARG]
         )
 
-  @mock.patch.object(module_finder.ModuleFinder, 'get_fuzzy_searching_results')
-  @mock.patch.object(metrics, 'FindTestFinishEvent')
-  @mock.patch.object(test_finder_handler, 'get_find_methods_for_test')
+  def test_disable_prints(self):
+    """Test that disable_prints=True suppresses output."""
+    ctr = cli_t.CLITranslator(disable_prints=True)
+    ctr.fuzzy_search = False
+    capture_output = StringIO()
+    sys.stdout = capture_output
+
+    with mock.patch.object(
+        test_finder_handler, 'get_find_methods_for_test', return_value=[]
+    ):
+      ctr._find_test_infos('dummy_test', None)
+
+    sys.stdout = sys.__stdout__
+    self.assertEqual(capture_output.getvalue(), '')
+
+  @mock.patch.object(
+      module_finder.ModuleFinder, 'get_fuzzy_searching_results', autospec=True
+  )
+  @mock.patch.object(metrics, 'FindTestFinishEvent', autospec=True)
+  @mock.patch.object(
+      test_finder_handler, 'get_find_methods_for_test', autospec=True
+  )
   def test_get_test_infos_with_mod_info(
       self,
       mock_getfindmethods,
@@ -283,12 +318,16 @@ class CLITranslatorUnittests(unittest.TestCase):
     )
 
   @mock.patch.object(
-      test_finder_utils, 'find_host_unit_tests', return_value=set()
+      test_finder_utils,
+      'find_host_unit_tests',
+      return_value=set(),
+      autospec=True,
   )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_class(self, _info, _find):
     """Test translate method for tests by class name."""
@@ -304,12 +343,16 @@ class CLITranslatorUnittests(unittest.TestCase):
     )
 
   @mock.patch.object(
-      test_finder_utils, 'find_host_unit_tests', return_value=set()
+      test_finder_utils,
+      'find_host_unit_tests',
+      return_value=set(),
+      autospec=True,
   )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_module(self, _info, _find):
     """Test translate method for tests by module or class name."""
@@ -326,13 +369,20 @@ class CLITranslatorUnittests(unittest.TestCase):
         self, test_infos, [uc.MODULE_INFO, uc.CLASS_INFO]
     )
 
-  @mock.patch.object(os, 'getcwd', return_value='/src/build_top/somewhere')
-  @mock.patch.object(test_finder_utils, 'find_host_unit_tests', return_value=[])
-  @mock.patch.object(cli_t.CLITranslator, '_find_tests_by_test_mapping')
+  @mock.patch.object(
+      os, 'getcwd', return_value='/src/build_top/somewhere', autospec=True
+  )
+  @mock.patch.object(
+      test_finder_utils, 'find_host_unit_tests', return_value=[], autospec=True
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator, '_find_tests_by_test_mapping', autospec=True
+  )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_test_mapping(
       self, _info, mock_testmapping, _find_unit_tests, _getcwd
@@ -355,11 +405,14 @@ class CLITranslatorUnittests(unittest.TestCase):
         self, test_infos, [uc.MODULE_INFO, uc.CLASS_INFO]
     )
 
-  @mock.patch.object(cli_t.CLITranslator, '_find_tests_by_test_mapping')
+  @mock.patch.object(
+      cli_t.CLITranslator, '_find_tests_by_test_mapping', autospec=True
+  )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_test_mapping_all(self, _info, mock_testmapping):
     """Test translate method for tests in test mapping."""
@@ -472,7 +525,7 @@ class CLITranslatorUnittests(unittest.TestCase):
     self.assertEqual(expected, tests)
     self.assertEqual(expected_all_tests, all_tests)
 
-  @mock.patch('builtins.input', return_value='')
+  @mock.patch('builtins.input', return_value='', autospec=True)
   def test_confirm_running(self, mock_input):
     """Test _confirm_running method."""
     self.assertTrue(self.ctr._confirm_running([TEST_1]))
@@ -486,8 +539,9 @@ class CLITranslatorUnittests(unittest.TestCase):
     sys.stdout = capture_output
     self.ctr._print_fuzzy_searching_results(modules)
     sys.stdout = sys.__stdout__
-    output = 'Did you mean the following modules?\n{0}\n{1}\n'.format(
-        uc.MODULE_NAME, uc.MODULE2_NAME
+    output = (
+        'Did you mean the following'
+        f' modules?\n{uc.MODULE_NAME}\n{uc.MODULE2_NAME}\n'
     )
     self.assertEqual(capture_output.getvalue(), output)
 
@@ -501,12 +555,14 @@ class CLITranslatorUnittests(unittest.TestCase):
     )
     test_mapping_dict = json.loads(self.ctr.filter_comments(file_with_comments))
     test_mapping_dict_gloden = None
-    with open(file_with_comments_golden) as json_file:
+    with open(file_with_comments_golden, encoding='utf-8') as json_file:
       test_mapping_dict_gloden = json.load(json_file)
 
     self.assertEqual(test_mapping_dict, test_mapping_dict_gloden)
 
-  @mock.patch.object(module_info.ModuleInfo, 'get_testable_modules')
+  @mock.patch.object(
+      module_info.ModuleInfo, 'get_testable_modules', autospec=True
+  )
   def test_extract_testable_modules_by_wildcard(self, mock_mods):
     """Test _extract_testable_modules_by_wildcard method."""
     mod_info = module_info.load_from_file(
@@ -535,17 +591,23 @@ class CLITranslatorUnittests(unittest.TestCase):
     result3 = ['Test100', 'aTest101']
     self.assertEqual(ctr._extract_testable_modules_by_wildcard(expr3), result3)
 
-  @mock.patch.object(os, 'getcwd', return_value='/src/build_top/somewhere')
+  @mock.patch.object(
+      os, 'getcwd', return_value='/src/build_top/somewhere', autospec=True
+  )
   @mock.patch.object(
       test_finder_utils,
       'find_host_unit_tests',
       return_value=[uc.HOST_UNIT_TEST_NAME_1, uc.HOST_UNIT_TEST_NAME_2],
+      autospec=True,
   )
-  @mock.patch.object(cli_t.CLITranslator, '_find_tests_by_test_mapping')
+  @mock.patch.object(
+      cli_t.CLITranslator, '_find_tests_by_test_mapping', autospec=True
+  )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_test_mapping_host_unit_test(
       self, _info, mock_testmapping, _find_unit_tests, _getcwd
@@ -570,17 +632,21 @@ class CLITranslatorUnittests(unittest.TestCase):
         ],
     )
 
-  @mock.patch.object(metrics, 'LocalDetectEvent')
-  @mock.patch.object(os, 'getcwd', return_value='/src/build_top/somewhere')
+  @mock.patch.object(metrics, 'LocalDetectEvent', autospec=True)
+  @mock.patch.object(
+      os, 'getcwd', return_value='/src/build_top/somewhere', autospec=True
+  )
   @mock.patch.object(
       smart_test_finder,
       'get_smartly_selected_tests',
       return_value=[uc.CLASS_NAME],
+      autospec=True,
   )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_tests_returned_from_smart_test_selection(
       self,
@@ -611,16 +677,18 @@ class CLITranslatorUnittests(unittest.TestCase):
         _local_detect_event.mock_calls,
     )
 
-  @mock.patch.object(metrics, 'LocalDetectEvent')
+  @mock.patch.object(metrics, 'LocalDetectEvent', autospec=True)
   @mock.patch.object(
       smart_test_finder,
       'get_smartly_selected_tests',
       return_value=[],
+      autospec=True,
   )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_no_tests_from_smart_test_selection(
       self,
@@ -645,12 +713,16 @@ class CLITranslatorUnittests(unittest.TestCase):
       test_finder_utils,
       'find_host_unit_tests',
       return_value=[uc.HOST_UNIT_TEST_NAME_1, uc.HOST_UNIT_TEST_NAME_2],
+      autospec=True,
   )
-  @mock.patch.object(cli_t.CLITranslator, '_find_tests_by_test_mapping')
+  @mock.patch.object(
+      cli_t.CLITranslator, '_find_tests_by_test_mapping', autospec=True
+  )
   @mock.patch.object(
       cli_t.CLITranslator,
       '_get_test_infos',
       side_effect=gettestinfos_side_effect,
+      autospec=True,
   )
   def test_translate_test_mapping_without_host_unit_test(
       self, _info, mock_testmapping, _find_unit_tests
@@ -668,6 +740,407 @@ class CLITranslatorUnittests(unittest.TestCase):
     unittest_utils.assert_equal_testinfo_lists(
         self, test_infos, [uc.MODULE_INFO, uc.CLASS_INFO]
     )
+
+  # TODO: b/462794425 - Remove test case when rollout is complete.
+  @mock.patch.object(
+      rollout_control.use_atest_execution_plan_suite_runner,
+      'is_enabled',
+      autospec=True,
+  )
+  @mock.patch.object(
+      run_affected_triggers_mode,
+      'get_affected_test_details',
+      autospec=True,
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator,
+      '_get_test_infos',
+      side_effect=gettestinfos_side_effect,
+      autospec=True,
+  )
+  def test_translate_run_affected_default_args_use_exec_plan_runner_disabled(
+      self,
+      mock_get_test_infos,
+      mock_get_trigged_test_details,
+      mock_is_exec_plan_runner_enabled,
+  ):
+    """Test translate method for run_affected."""
+    # Set up mocks.
+    mock_is_exec_plan_runner_enabled.return_value = False
+    test_detail = test_mapping.TestDetail({'name': uc.MODULE_NAME})
+    mock_get_trigged_test_details.return_value = (
+        [uc.MODULE_NAME],
+        [test_detail],
+    )
+
+    # Function call.
+    args = arg_parser.parse_args([acme_utils.RUN_AFFECTED_TRIGGERS_ARG_NAME])
+    test_infos = self.ctr.translate(args)
+
+    # Assertions.
+    default_current_project = False
+    default_projects = []
+    default_file_paths = []
+    mock_get_trigged_test_details.assert_called_once_with(
+        acme_utils.DEFAULT_SCHEDULING_PLAN,
+        default_current_project,
+        default_projects,
+        default_file_paths,
+    )
+    mock_get_test_infos.assert_called_once_with(
+        self.ctr, [uc.MODULE_NAME], [test_detail]
+    )
+    unittest_utils.assert_equal_testinfo_lists(
+        self, test_infos, [uc.MODULE_INFO]
+    )
+
+  @unittest.mock.patch.object(
+      rollout_control.use_atest_execution_plan_suite_runner,
+      'is_enabled',
+      autospec=True,
+  )
+  @mock.patch.object(
+      run_affected_triggers_mode,
+      'get_module_execution_plan_map',
+      autospec=True,
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator,
+      '_get_test_infos',
+      side_effect=gettestinfos_side_effect,
+      autospec=True,
+  )
+  def test_translate_run_affected(
+      self,
+      mock_get_test_infos,
+      mock_get_mep,
+      mock_is_exec_plan_runner_enabled,
+  ):
+    """Test translate method for run_affected with execution plan runner."""
+    # Set up mocks.
+    mock_is_exec_plan_runner_enabled.return_value = True
+    mock_get_mep.return_value = acme_utils.ModuleExecutionPlanMap(
+        {uc.MODULE_NAME: {'plan-a', 'plan-b'}}
+    )
+    expected_module_info = copy.deepcopy(uc.MODULE_INFO)
+    expected_module_info.data['execution_plans'] = ['plan-a', 'plan-b']
+
+    # Function call.
+    args = arg_parser.parse_args([acme_utils.RUN_AFFECTED_TRIGGERS_ARG_NAME])
+    test_infos = self.ctr.translate(args)
+
+    # Assertions.
+    mock_get_mep.assert_called_once_with(
+        scheduling_plan_name=acme_utils.DEFAULT_SCHEDULING_PLAN
+    )
+    mock_get_test_infos.assert_called_once_with(
+        self.ctr, [uc.MODULE_NAME], None
+    )
+    # The order of execution_plans is not guaranteed.
+    test_infos[0].data['execution_plans'].sort()
+    unittest_utils.assert_equal_testinfo_lists(
+        self, test_infos, [expected_module_info]
+    )
+
+  # TODO: b/462794425 - Remove test case when rollout is complete.
+  @mock.patch.object(
+      rollout_control.use_atest_execution_plan_suite_runner,
+      'is_enabled',
+      autospec=True,
+  )
+  @mock.patch.object(acme_utils, 'get_current_project', autospec=True)
+  @mock.patch.object(
+      acme_utils, 'get_file_paths_relative_to_build_top', autospec=True
+  )
+  @mock.patch.object(
+      run_affected_triggers_mode,
+      'get_affected_test_details',
+      autospec=True,
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator,
+      '_get_test_infos',
+      side_effect=gettestinfos_side_effect,
+      autospec=True,
+  )
+  def test_translate_run_affected_non_default_args_use_exec_plan_runner_disabled(
+      self,
+      mock_get_test_infos,
+      mock_get_trigged_test_details,
+      mock_get_rel_paths,
+      mock_get_current_project,
+      mock_is_exec_plan_runner_enabled,
+  ):
+    """Test translate method for run_affected with non-default args."""
+    # Set up mocks.
+    mock_is_exec_plan_runner_enabled.return_value = False
+    mock_get_rel_paths.return_value = ([], [])
+    mock_get_current_project.return_value = 'fake/project'
+    test_detail = test_mapping.TestDetail({'name': uc.MODULE_NAME})
+    mock_get_trigged_test_details.return_value = (
+        [uc.MODULE_NAME],
+        [test_detail],
+    )
+
+    test_cases = [
+        {
+            'name': 'with_projects',
+            'args': [
+                acme_utils.RUN_AFFECTED_TRIGGERS_ARG_NAME,
+                acme_utils.SCHEDULING_PLAN_ARG_NAME,
+                'some-custom-plan',
+                acme_utils.PROJECTS_ARG_NAME,
+                'project-a',
+                'project-b',
+            ],
+            'expected_plan': 'some-custom-plan',
+            'expected_current_project': False,
+            'expected_projects': ['project-a', 'project-b'],
+            'expected_file_paths': [],
+        },
+        {
+            'name': 'with_file_paths',
+            'args': [
+                acme_utils.RUN_AFFECTED_TRIGGERS_ARG_NAME,
+                acme_utils.SCHEDULING_PLAN_ARG_NAME,
+                'some-custom-plan',
+                acme_utils.FILE_PATHS_ARG_NAME,
+                'a/b/c.py',
+                'd/e/f.cc',
+            ],
+            'expected_plan': 'some-custom-plan',
+            'expected_current_project': False,
+            'expected_projects': [],
+            'expected_file_paths': ['a/b/c.py', 'd/e/f.cc'],
+        },
+        {
+            'name': 'with_current_project',
+            'args': [
+                acme_utils.RUN_AFFECTED_TRIGGERS_ARG_NAME,
+                acme_utils.SCHEDULING_PLAN_ARG_NAME,
+                'some-custom-plan',
+                acme_utils.CURRENT_PROJECT_ARG_NAME,
+            ],
+            'expected_plan': 'some-custom-plan',
+            'expected_current_project': True,
+            'expected_projects': [],
+            'expected_file_paths': [],
+        },
+    ]
+
+    for case in test_cases:
+      with self.subTest(case['name']):
+        mock_get_trigged_test_details.reset_mock()
+        mock_get_test_infos.reset_mock()
+        # Function call.
+        args = arg_parser.parse_args(case['args'])
+        test_infos = self.ctr.translate(args)
+
+        # Assertions.
+        mock_get_trigged_test_details.assert_called_once_with(
+            case['expected_plan'],
+            case['expected_current_project'],
+            case['expected_projects'],
+            case['expected_file_paths'],
+        )
+        mock_get_test_infos.assert_called_once_with(
+            self.ctr, [uc.MODULE_NAME], [test_detail]
+        )
+        unittest_utils.assert_equal_testinfo_lists(
+            self, test_infos, [uc.MODULE_INFO]
+        )
+
+  @mock.patch.object(
+      rollout_control.use_atest_execution_plan_suite_runner,
+      'is_enabled',
+      autospec=True,
+  )
+  @mock.patch.object(
+      run_direct_mode,
+      'get_module_execution_plan_map',
+      autospec=True,
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator,
+      '_get_test_infos',
+      side_effect=gettestinfos_side_effect,
+      autospec=True,
+  )
+  def test_translate_run_direct_mode(
+      self,
+      mock_get_test_infos,
+      mock_get_mep,
+      mock_is_exec_plan_runner_enabled,
+  ):
+    """Test translate method for run_direct_mode."""
+    # Set up mocks.
+    mock_is_exec_plan_runner_enabled.return_value = True
+    mock_get_mep.return_value = acme_utils.ModuleExecutionPlanMap(
+        {uc.MODULE_NAME: {'exec-plan-1', 'exec-plan-2'}}
+    )
+
+    test_cases = [
+        {
+            'name': 'all_args',
+            'args': [
+                '--test-execution-plans',
+                'some-plan',
+                'another-plan',
+                '--test-workflows',
+                'some-workflow',
+                'another-workflow',
+                '--test-triggers',
+                'some-trigger',
+                'another-trigger',
+            ],
+            'expected_plans': ['some-plan', 'another-plan'],
+            'expected_workflows': ['some-workflow', 'another-workflow'],
+            'expected_triggers': ['some-trigger', 'another-trigger'],
+        },
+        {
+            'name': 'only_execution_plans',
+            'args': ['--test-execution-plans', 'some-plan', 'another-plan'],
+            'expected_plans': ['some-plan', 'another-plan'],
+            'expected_workflows': [],
+            'expected_triggers': [],
+        },
+        {
+            'name': 'only_workflows',
+            'args': ['--test-workflows', 'some-workflow', 'another-workflow'],
+            'expected_plans': [],
+            'expected_workflows': ['some-workflow', 'another-workflow'],
+            'expected_triggers': [],
+        },
+        {
+            'name': 'only_triggers',
+            'args': ['--test-triggers', 'some-trigger', 'another-trigger'],
+            'expected_plans': [],
+            'expected_workflows': [],
+            'expected_triggers': ['some-trigger', 'another-trigger'],
+        },
+    ]
+
+    for case in test_cases:
+      with self.subTest(f'{case['name']}'):
+        mock_get_mep.reset_mock()
+        mock_get_test_infos.reset_mock()
+        # Function call.
+        args = arg_parser.parse_args(case['args'])
+        test_infos = self.ctr.translate(args)
+
+        # Assertions.
+        mock_get_mep.assert_called_once_with(
+            case['expected_plans'],
+            case['expected_workflows'],
+            case['expected_triggers'],
+        )
+        mock_get_test_infos.assert_called_once_with(
+            self.ctr, [uc.MODULE_NAME], None
+        )
+        expected_module_info = copy.deepcopy(uc.MODULE_INFO)
+        expected_module_info.data['execution_plans'] = [
+            'exec-plan-1',
+            'exec-plan-2',
+        ]
+        # The order of execution_plans is not guaranteed.
+        test_infos[0].data['execution_plans'].sort()
+        unittest_utils.assert_equal_testinfo_lists(
+            self, test_infos, [expected_module_info]
+        )
+
+  # TODO: b/462794425 - Remove test case when rollout is complete.
+  @mock.patch.object(
+      rollout_control.use_atest_execution_plan_suite_runner,
+      'is_enabled',
+      autospec=True,
+  )
+  @mock.patch.object(
+      run_direct_mode,
+      'get_test_details',
+      autospec=True,
+  )
+  @mock.patch.object(
+      cli_t.CLITranslator,
+      '_get_test_infos',
+      side_effect=gettestinfos_side_effect,
+      autospec=True,
+  )
+  def test_translate_run_direct_mode_use_exec_plan_runner_disabled(
+      self,
+      mock_get_test_infos,
+      mock_get_test_details,
+      mock_is_exec_plan_runner_enabled,
+  ):
+    """Test translate method for run_direct_mode without exec plan runner."""
+    # Set up mocks.
+    mock_is_exec_plan_runner_enabled.return_value = False
+    test_detail = test_mapping.TestDetail({'name': uc.MODULE_NAME})
+    mock_get_test_details.return_value = (
+        [uc.MODULE_NAME],
+        [test_detail],
+    )
+
+    test_cases = [
+        {
+            'name': 'all_args',
+            'args': [
+                '--test-execution-plans',
+                'some-plan',
+                'another-plan',
+                '--test-workflows',
+                'some-workflow',
+                'another-workflow',
+                '--test-triggers',
+                'some-trigger',
+                'another-trigger',
+            ],
+            'expected_plans': ['some-plan', 'another-plan'],
+            'expected_workflows': ['some-workflow', 'another-workflow'],
+            'expected_triggers': ['some-trigger', 'another-trigger'],
+        },
+        {
+            'name': 'only_execution_plans',
+            'args': ['--test-execution-plans', 'some-plan', 'another-plan'],
+            'expected_plans': ['some-plan', 'another-plan'],
+            'expected_workflows': [],
+            'expected_triggers': [],
+        },
+        {
+            'name': 'only_workflows',
+            'args': ['--test-workflows', 'some-workflow', 'another-workflow'],
+            'expected_plans': [],
+            'expected_workflows': ['some-workflow', 'another-workflow'],
+            'expected_triggers': [],
+        },
+        {
+            'name': 'only_triggers',
+            'args': ['--test-triggers', 'some-trigger', 'another-trigger'],
+            'expected_plans': [],
+            'expected_workflows': [],
+            'expected_triggers': ['some-trigger', 'another-trigger'],
+        },
+    ]
+
+    for case in test_cases:
+      with self.subTest(case['name']):
+        mock_get_test_details.reset_mock()
+        mock_get_test_infos.reset_mock()
+        # Function call.
+        args = arg_parser.parse_args(case['args'])
+        test_infos = self.ctr.translate(args)
+
+        # Assertions.
+        mock_get_test_details.assert_called_once_with(
+            case['expected_plans'],
+            case['expected_workflows'],
+            case['expected_triggers'],
+        )
+        mock_get_test_infos.assert_called_once_with(
+            self.ctr, [uc.MODULE_NAME], [test_detail]
+        )
+        unittest_utils.assert_equal_testinfo_lists(
+            self, test_infos, [uc.MODULE_INFO]
+        )
 
 
 class ParseTestIdentifierTest(unittest.TestCase):

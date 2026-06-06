@@ -34,6 +34,7 @@ from typing import List
 from atest import atest_utils as au
 from atest import atest_utils
 from atest import constants
+from atest import rollout_control
 from atest.atest_enum import DetectType
 from atest.metrics import metrics, metrics_utils
 
@@ -100,7 +101,7 @@ def debug_log(func):
   return wrapper
 
 
-def run_updatedb(output_cache: Path, prunepaths: List[str] = None) -> bool:
+def _run_updatedb(output_cache: Path, prunepaths: List[str] = None) -> bool:
   """Run updatedb and generate cache in $ANDROID_HOST_OUT/indices/plocate.db
 
   Args:
@@ -125,14 +126,15 @@ def run_updatedb(output_cache: Path, prunepaths: List[str] = None) -> bool:
   # Support scanning bind mounts as well.
   updatedb_cmd.extend(['--prune-bind-mounts', 'no'])
 
-  logging.debug('Running updatedb... ')
   try:
     full_env_vars = os.environ.copy()
-    logging.debug('Executing: %s', updatedb_cmd)
+    logging.debug('Running updatedb: executing cmd [%s]', updatedb_cmd)
     result = subprocess.run(
         updatedb_cmd, env=full_env_vars, capture_output=True, check=True
     )
-    logging.debug('Completed executing updatedb: %s', result.stdout)
+    logging.debug(
+        'Completed executing cmd: "%s". Result: %s', updatedb_cmd, result.stdout
+    )
     return True
   except (KeyboardInterrupt, SystemExit):
     atest_utils.print_and_log_error('Process interrupted or failure.')
@@ -193,12 +195,23 @@ def get_cc_result(indices: Indices):
   Args:
       indices: an Indices object.
   """
-  find_cc_cmd = (
-      f"{LOCATE} -id{indices.locate_db} --regex '/*.test.*\\.(cc|cpp)$'"
-      f"| xargs egrep -sH '{constants.CC_GREP_RE}' 2>/dev/null || true"
+  num_processes = _get_num_processes()
+  logging.debug(
+      'CC locate: Using %d threads for indexing CC classes', num_processes
   )
-  logging.debug('Probing CC classes:\n %s', find_cc_cmd)
-  result = subprocess.getoutput(find_cc_cmd)
+  with tempfile.TemporaryDirectory(prefix='atest_cc_') as tmpdir:
+    tmpdir_path = Path(tmpdir)
+    top = au.get_build_top()
+    file_pattern = r'.*test.*\.(cc|cpp)$'
+    cmd = f"""
+{LOCATE} -id{indices.locate_db} --regex "{top}/{file_pattern}" | \\
+xargs -P{num_processes} --process-slot-var=IDX sh -c \\
+'egrep -sH "{constants.CC_GREP_RE}" "$@" 2>/dev/null >> {tmpdir_path}/$IDX.txt || true' _ ; \\
+cat {tmpdir_path}/*.txt
+"""
+    logging.debug('CC locate: Probing CC classes: executing cmd [%s]', cmd)
+    result = subprocess.getoutput(cmd)
+    logging.debug('CC locate: completed executing cmd [%s]', cmd)
 
   au.start_threading(
       target=_index_cc_classes, args=[result, indices.cc_classes_idx]
@@ -214,14 +227,24 @@ def get_java_result(indices: Indices):
   Args:
       indices: an Indices object.
   """
-  package_grep_re = r'^\s*package\s+[a-z][[:alnum:]]+[^{]'
-  find_java_cmd = (
-      f"{LOCATE} -id{indices.locate_db} --regex '/*.test.*\\.(java|kt)$' "
-      # (b/204398677) suppress stderr when indexing target terminated.
-      f"| xargs egrep -sH '{package_grep_re}' 2>/dev/null|| true"
+  num_processes = _get_num_processes()
+  logging.debug(
+      'Java locate: Using %d threads for indexing Java classes', num_processes
   )
-  logging.debug('Probing Java classes:\n %s', find_java_cmd)
-  result = subprocess.getoutput(find_java_cmd)
+  package_grep_re = r'^\s*package\s+[a-z][[:alnum:]]+[^{]'
+  with tempfile.TemporaryDirectory(prefix='atest_java_') as tmpdir:
+    tmpdir_path = Path(tmpdir)
+    top = au.get_build_top()
+    file_pattern = r'.*test.*\.(java|kt)$'
+    cmd = f"""
+{LOCATE} -id{indices.locate_db} --regex "{top}/{file_pattern}" | \\
+xargs -P{num_processes} --process-slot-var=IDX sh -c \\
+'egrep -sH "{package_grep_re}" "$@" 2>/dev/null >> {tmpdir_path}/$IDX.txt || true' _ ; \\
+cat {tmpdir_path}/*.txt
+"""
+    logging.debug('Java locate: Probing Java classes: executing cmd [%s]', cmd)
+    result = subprocess.getoutput(cmd)
+    logging.debug('Java locate: completed executing cmd [%s]', cmd)
 
   au.start_threading(
       target=_index_java_classes, args=[result, indices.classes_idx]
@@ -343,6 +366,7 @@ def index_targets():
   PACKAGE and QUALIFIED_CLASS.
   """
   start = time.time()
+  logging.debug('index_targets start')
   unavailable_cmds = [
       cmd for cmd in [UPDATEDB, LOCATE] if not au.has_command(cmd)
   ]
@@ -358,12 +382,14 @@ def index_targets():
   get_num_cmd = f'{LOCATE} -d{output_cache} --count /'
   pre_number = 0
   if output_cache.exists():
+    logging.debug('index_targets: executing cmd [%s]', get_num_cmd)
     ret, pre_number = subprocess.getstatusoutput(get_num_cmd)
+    logging.debug('completed executing cmd [%s]', get_num_cmd)
     if ret != 0:
-      logging.debug('Found a broken db: %s', output_cache)
+      logging.debug('Found a broken db: "%s"', output_cache)
       pre_number = sys.maxsize
 
-  if run_updatedb(output_cache):
+  if _run_updatedb(output_cache):
     if not indices.has_all_indices():
       logging.debug('Missing essential indices; will re-index targets.')
       return _index_targets(indices, start)
@@ -372,7 +398,9 @@ def index_targets():
     # to determining whether the source tree had changed. Therefore, when
     # fulfilling the following conditions, Atest will trigger indexing:
     #  1. different file numbers in current and previous plocate.db.
+    logging.debug('index_targets: executing cmd [%s]', get_num_cmd)
     same_number_of_files = pre_number == subprocess.getoutput(get_num_cmd)
+    logging.debug('completed executing cmd [%s]', get_num_cmd)
     if not same_number_of_files:
       logging.debug('Found file number changed; will re-index targets.')
       return _index_targets(indices, start)
@@ -405,6 +433,30 @@ def _index_targets(indices: Indices, start_from: float):
   metrics.LocalDetectEvent(
       detect_type=DetectType.INDEX_TARGETS_MS, result=int(elapsed_time * 1000)
   )
+
+
+def _is_cog_workspace():
+  """Returns true if the workspace is a Cog workspace."""
+  return str(au.get_build_top()).startswith('/google/cog')
+
+
+def _get_num_processes():
+  """Returns the number of processes to use for indexing.
+
+  4 and 8 are the ideal numbers of processes for non-Cog and Cog workspaces
+  respectively. Performance testing showed 8 and 16 as the best tradeoff between
+  performance and resource usage, so we give half C++ indexing and half to Java
+  indexing. See go/atest-fast-index for more details.
+  """
+  ideal = 1
+  if _is_cog_workspace():
+    ideal = 8
+  elif rollout_control.atest_indexing_parallelization.is_enabled():
+    # Rollout slowly to local checkouts, so we can measure overall wait time
+    # when build is running in parallel to ensure resource contention doesn't
+    # cause an increase in overall wait time.
+    ideal = 4
+  return min(ideal, os.cpu_count())
 
 
 @dataclass

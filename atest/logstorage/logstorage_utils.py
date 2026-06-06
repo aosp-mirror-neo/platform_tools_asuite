@@ -14,6 +14,7 @@
 
 
 """Utility functions for logstorage."""
+
 from __future__ import print_function
 
 import logging
@@ -22,6 +23,7 @@ import uuid
 
 from atest import atest_utils
 from atest import constants
+from atest import rollout_control
 from atest.logstorage import atest_gcp_utils
 from atest.metrics import metrics_base
 from googleapiclient.discovery import build
@@ -36,11 +38,17 @@ def is_credential_available() -> bool:
   return constants.CREDENTIAL_FILE_NAME and constants.TOKEN_FILE_PATH
 
 
-def is_upload_enabled(args: dict[str, str]) -> bool:
-  """Determines whether log upload is enabled."""
-  if not is_credential_available() or not constants.GTF_TARGETS:
-    return False
+def credential_exists() -> bool:
+  """Checks whether the credential file exists."""
+  return is_credential_available() and constants.GTF_TARGETS
 
+
+def update_upload_preference(args: dict[str, str]) -> bool:
+  """Update the upload preference and return whether upload is requested by the
+
+  user. If True, ResultDB uploads will be enabled always, and AnTS uploads will
+  be enabled only if credential_exists().
+  """
   config_folder_path = atest_utils.get_config_folder()
   config_folder_path.mkdir(parents=True, exist_ok=True)
   upload_requested_file = config_folder_path.joinpath(
@@ -85,6 +93,24 @@ def is_upload_enabled(args: dict[str, str]) -> bool:
     return False
 
   return False
+
+
+def is_upload_enabled(args: dict[str, str]) -> bool:
+  """Determines whether log upload is enabled."""
+  if not credential_exists():
+    return False
+  return update_upload_preference(args)
+
+
+def is_background_upload_enabled(args: dict[str, str]) -> bool:
+  """Determines whether background log uploading is enabled."""
+  # Background upload can handle its own credential fetching via GCPHelper,
+  # so we only need to check if the basic configuration is available.
+  if not rollout_control.background_result_upload.is_enabled():
+    return False
+  if not is_credential_available():
+    return False
+  return not is_upload_enabled(args)
 
 
 def do_upload_flow(
@@ -218,19 +244,24 @@ class BuildClient:
         'runner': 'atest',
         'scheduler': 'atest',
         'users': [user_email],
-        'properties': [
-            {
-                'name': 'sponge_invocation_id',
-                'value': sponge_invocation_id,
-            },
-            {
-                'name': 'test_uri',
-                'value': f'{constants.STORAGE2_TEST_URI}{sponge_invocation_id}',
-            },
-        ] + [
-            {'name': key, 'value': value}
-            for key, value in invocation_properties.items()
-        ],
+        'properties': (
+            [
+                {
+                    'name': 'sponge_invocation_id',
+                    'value': sponge_invocation_id,
+                },
+                {
+                    'name': 'test_uri',
+                    'value': (
+                        f'{constants.STORAGE2_TEST_URI}{sponge_invocation_id}'
+                    ),
+                },
+            ]
+            + [
+                {'name': key, 'value': value}
+                for key, value in invocation_properties.items()
+            ]
+        ),
     }
     return self.client.invocation().insert(body=invocation).execute()
 
@@ -273,6 +304,14 @@ class BuildClient:
         .execute()
     )
 
+  def get_invocation(self, invocation_id):
+    """Get invocation for specific invocation_id.
+
+    Args:
+        invocation_id: A string of invocation id to query.
+    """
+    return self.client.invocation().get(resourceId=invocation_id).execute()
+
   def insert_work_unit(self, invocation_record):
     """Insert a workunit record.
 
@@ -284,3 +323,25 @@ class BuildClient:
     """
     workunit = {'invocationId': invocation_record['invocationId']}
     return self.client.workunit().insert(body=workunit).execute()
+
+  def insert_test_result(self, body):
+    """Insert a test result record.
+
+    Args:
+        body: The test result record.
+
+    Returns:
+        the test result object.
+    """
+    return self.client.testresult().insert(body=body).execute()
+
+  def insert_log_association(self, body):
+    """Insert a log association record.
+
+    Args:
+        body: The log association record.
+
+    Returns:
+        the log association object.
+    """
+    return self.client.logassociation().insert(body=body).execute()

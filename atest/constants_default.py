@@ -14,7 +14,6 @@
 
 """Various globals used by atest."""
 
-
 from collections import namedtuple
 import os
 from pathlib import Path
@@ -63,6 +62,7 @@ TEST_TIMEOUT = 'TEST_TIMEOUT'
 VERBOSE = 'VERBOSE'
 LD_LIBRARY_PATH = 'LD_LIBRARY_PATH'
 USE_TF_MIN_BASE_TEMPLATE = 'USE_TF_MIN_BASE_TEMPLATE'
+RUN_IN_COMPATIBILITY_MODE = 'RUN_IN_COMPATIBILITY_MODE'
 
 # Robolectric Types:
 ROBOTYPE_MODERN = 1
@@ -127,7 +127,6 @@ TI_MODULE_ARG = 'module-arg'
 GTF_MODULE = 'google-tradefed'
 GTF_TARGET = 'google-tradefed-core'
 # Defines the TF build targets which only exist in internal branches.
-# TODO(b/283364305) Have a flag and use the setup in vendor to define the flag.
 GTF_TARGETS = set()
 
 # TEST_MAPPING filename
@@ -233,6 +232,7 @@ CTS_JAR = 'cts-tradefed'
 
 # ATest TF
 ATEST_TF_MODULE = 'atest-tradefed'
+RAVENWOOD_RUNTIME = 'ravenwood-runtime'
 
 # Atest index path and relative dirs/caches.
 INDEX_DIR = os.path.join(os.getenv(ANDROID_HOST_OUT, ''), 'indices')
@@ -318,6 +318,14 @@ TF_GLOBAL_CONFIG = ''
 DISCOVERY_SERVICE = ''
 DISCOVERY_SERVICE_LEGACY = ''
 STORAGE2_TEST_URI = ''
+
+# Sponge constants.
+SPONGE_PROD_API_URL = ''
+SPONGE_QA_API_URL = ''
+TEST_FUSION_PROD_URL = ''
+TEST_FUSION_QA_URL = ''
+MOBLY_SPONGE_API_KEY = ''
+MOBLY_SPONGE_GCS_BUCKET = ''
 
 # SSO constants.
 TOKEN_EXCHANGE_COMMAND = ''

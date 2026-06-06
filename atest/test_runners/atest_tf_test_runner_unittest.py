@@ -39,6 +39,8 @@ from atest import module_info
 from atest import module_info_unittest_base
 from atest import unittest_constants as uc
 from atest import unittest_utils
+from atest.acme import acme_utils
+from atest.logstorage import background_uploader
 from atest.test_finders import test_finder_utils
 from atest.test_finders import test_info
 from atest.test_runner_invocation import TestRunnerInvocation
@@ -50,8 +52,13 @@ from pyfakefs import fake_filesystem_unittest
 # pylint: disable=invalid-name
 # TODO(147567606): Replace {serial} with {extra_args} for general extra
 # arguments testing.
+BG_UPLOAD_ARGS = (
+    '--template:map reporters=template/reporters/atest_proto_reporter '
+    '--proto-output-file %s '
+    '--no-use-delimited-api '
+) % os.path.join(uc.TEST_INFO_DIR, constants.ATEST_TEST_RECORD_PROTO)
 RUN_CMD_ARGS = (
-    '--log-level-display VERBOSE --log-level VERBOSE'
+    '--log-level-display VERBOSE --log-level VERBOSE --remove-module-buffering'
     '{device_early_release}{serial}'
 )
 LOG_ARGS = atf_tr.AtestTradefedTestRunner._LOG_ARGS.format(
@@ -71,6 +78,7 @@ RUN_CMD = atf_tr.AtestTradefedTestRunner._RUN_CMD.format(
     tf_customize_template='{tf_customize_template}',
     args=RUN_CMD_ARGS,
     log_args=LOG_ARGS,
+    test='{test}',
 )
 FULL_CLASS2_NAME = 'android.jank.cts.ui.SomeOtherClass'
 CLASS2_FILTER = test_info.TestFilter(FULL_CLASS2_NAME, frozenset())
@@ -292,9 +300,46 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self._global_args = arg_parser.create_atest_arg_parser().parse_args([])
     self._global_args.device_count_config = 0
     mock.patch.object(atest_configs, 'GLOBAL_ARGS', self._global_args).start()
+    mock.patch(
+        'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+        return_value=False,
+    ).start()
 
   def tearDown(self):
     mock.patch.stopall()
+
+  def test_use_minimal_build_returns_false_when_unsupported(self):
+    """Test _use_minimal_build returns False when test does not support it."""
+    t_info = test_info.TestInfo(
+        uc.MODULE_NAME,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        set(),
+        test_finder='INTEGRATION',
+    )
+
+    self.tr._minimal_build = True
+    result = self.tr._use_minimal_build([t_info])
+
+    self.assertFalse(result)
+
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner, '_get_test_runner_build_reqs_maximal'
+  )
+  def test_get_test_runner_build_reqs_sets_minimal_build_false_when_unsupported(
+      self, mock_maximal
+  ):
+    """Test get_test_runner_build_reqs sets _minimal_build to False when unsupported."""
+    t_info = test_info.TestInfo(
+        uc.MODULE_NAME,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        set(),
+        test_finder='INTEGRATION',
+    )
+
+    self.tr._minimal_build = True
+    self.tr.get_test_runner_build_reqs([t_info])
+
+    self.assertFalse(self.tr._minimal_build)
 
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_start_socket_server')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, 'run')
@@ -356,13 +401,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
       mock_subproc.poll.side_effect = None
       capture_output = StringIO()
       sys.stdout = capture_output
-      self.assertRaises(
-          atf_tr.TradeFedExitError,
-          self.tr.run_tests_pretty,
-          [MODULE2_INFO],
-          {},
-          mock_reporter,
-      )
+      self.tr.run_tests_pretty([MODULE2_INFO], {}, mock_reporter)
 
     sys.stdout = sys.__stdout__
     self.assertTrue('tf msg' in capture_output.getvalue())
@@ -436,6 +475,74 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     mock_conn1.assert_has_calls([mock.call.close()])
     mock_conn2.assert_has_calls([mock.call.close()])
 
+  @mock.patch.object(atest_utils, 'colorful_print')
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_process_connection')
+  @mock.patch('select.select')
+  def test_start_monitor_user_type_error_logic(
+      self, mock_select, mock_process, mock_print
+  ):
+    """Test _start_monitor method misleading error logic."""
+    mock_server = mock.Mock()
+    mock_subproc = mock.Mock()
+    mock_reporter = mock.Mock()
+    mock_reporter.all_test_results = []
+    mock_conn = mock.Mock()
+
+    # Set user_type to trigger the logic
+    self._global_args.user_type = (
+        'concurrent_foreground_and_visible_background_user'
+    )
+
+    # Scenario 1: Module started. Should NOT show "user type doesn't support"
+    mock_server.accept.side_effect = [(mock_conn, 'addr')]
+    mock_select.side_effect = [
+        ([mock_server], [], []),  # Accept connection
+        ([mock_conn], [], []),  # Read data
+    ]
+    mock_process.side_effect = [False]  # Close connection
+    mock_subproc.poll.side_effect = [None, True]  # End loop
+
+    with mock.patch(
+        'atest.test_runners.atest_tf_test_runner.EventHandler'
+    ) as mock_handler_cls:
+      mock_handler = mock.Mock()
+      mock_handler_cls.return_value = mock_handler
+      mock_handler.state = {'current_group': 'some_module'}
+      mock_handler.log_associations = []
+
+      self.tr._start_monitor(mock_server, mock_subproc, mock_reporter, {})
+
+    # Check that the "doesn't support" message was NOT printed
+    for call in mock_print.call_args_list:
+      self.assertNotIn("doesn't support", call[0][0])
+
+    # Scenario 2: Module NOT started. SHOULD show "user type doesn't support"
+    mock_print.reset_mock()
+    mock_server.accept.side_effect = [(mock_conn, 'addr')]
+    mock_select.side_effect = [
+        ([mock_server], [], []),
+        ([mock_conn], [], []),
+    ]
+    mock_process.side_effect = [False]
+    mock_subproc.poll.side_effect = [None, True]
+
+    with mock.patch(
+        'atest.test_runners.atest_tf_test_runner.EventHandler'
+    ) as mock_handler_cls:
+      mock_handler = mock.Mock()
+      mock_handler_cls.return_value = mock_handler
+      mock_handler.state = {}  # No current_group
+      mock_handler.log_associations = []
+
+      self.tr._start_monitor(mock_server, mock_subproc, mock_reporter, {})
+
+    # Check that the "doesn't support" message WAS printed
+    msg_printed = any(
+        "The test module doesn't support" in str(call[0][0])
+        for call in mock_print.call_args_list
+    )
+    self.assertTrue(msg_printed)
+
   def test_start_socket_server(self):
     """Test start_socket_server method."""
     server = self.tr._start_socket_server()
@@ -463,9 +570,9 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self.tr._try_set_gts_authentication_key()
     self.assertEqual(os.environ.get('APE_API_KEY'), None)
 
-  @mock.patch.object(event_handler.EventHandler, 'process_event')
-  def test_process_connection(self, mock_pe):
+  def test_process_connection(self):
     """Test _process_connection method."""
+    mock_pe = mock.create_autospec(event_handler.EventHandler)
     mock_socket = mock.Mock()
     for name, data in EVENTS_NORMAL:
       data_map = {mock_socket: ''}
@@ -482,9 +589,9 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         self.tr._process_connection(data_map, mock_socket, mock_pe)
     )
 
-  @mock.patch.object(event_handler.EventHandler, 'process_event')
-  def test_process_connection_multiple_lines_in_single_recv(self, mock_pe):
+  def test_process_connection_multiple_lines_in_single_recv(self):
     """Test _process_connection when recv reads multiple lines in one go."""
+    mock_pe = mock.create_autospec(event_handler.EventHandler)
     mock_socket = mock.Mock()
     squashed_events = '\n'.join(
         ['%s %s' % (name, json.dumps(data)) for name, data in EVENTS_NORMAL]
@@ -498,9 +605,9 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     ]
     mock_pe.assert_has_calls(calls)
 
-  @mock.patch.object(event_handler.EventHandler, 'process_event')
-  def test_process_connection_with_buffering(self, mock_pe):
+  def test_process_connection_with_buffering(self):
     """Test _process_connection when events overflow socket buffer size."""
+    mock_pe = mock.create_autospec(event_handler.EventHandler)
     mock_socket = mock.Mock()
     module_events = [EVENTS_NORMAL[0], EVENTS_NORMAL[-1]]
     socket_events = [
@@ -522,9 +629,9 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     ]
     mock_pe.assert_has_calls(calls)
 
-  @mock.patch.object(event_handler.EventHandler, 'process_event')
-  def test_process_connection_with_not_completed_event_data(self, mock_pe):
+  def test_process_connection_with_not_completed_event_data(self):
     """Test _process_connection when event have \n prefix."""
+    mock_pe = mock.create_autospec(event_handler.EventHandler)
     mock_socket = mock.Mock()
     mock_socket.recv.return_value = '\n%s %s' % (
         EVENTS_NORMAL[0][0],
@@ -557,6 +664,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -569,6 +677,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -593,6 +702,110 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     run_command = self.tr.generate_run_commands([], {})
 
     self.assertIn('--result_arg', run_command[0].split())
+
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+      return_value=True,
+  )
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner,
+      '_is_all_tests_parameter_auto_enabled',
+      return_value=False,
+  )
+  @mock.patch('os.environ.get', return_value=None)
+  @mock.patch('atest.atest_utils.get_result_server_args')
+  def test_generate_run_commands_with_background_upload_enabled(
+      self, mock_resultargs, _, _mock_all, _bg_enabled
+  ):
+    """Test generate_run_commands with background upload enabled."""
+    mock_resultargs.return_value = []
+    run_command = self.tr.generate_run_commands([], {})
+
+    for arg in BG_UPLOAD_ARGS.split():
+      self.assertIn(arg, run_command[0].split())
+
+  def _setup_mock_upload(self):
+    mock_thread = mock.Mock()
+    self.tr._upload_thread = mock_thread
+    self.tr._upload_result = ('creds', 'inv', {})
+    return mock_thread
+
+  def test__get_upload_flow_result_not_alive(self):
+    """Test _get_upload_flow_result returns result when thread is not alive."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = False
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=False)
+
+    self.assertEqual(creds, 'creds')
+    self.assertEqual(inv, 'inv')
+    self.assertIsNone(self.tr._upload_thread)
+
+  def test__get_upload_flow_result_alive_non_blocking(self):
+    """Test _get_upload_flow_result returns None when thread is alive and non-blocking."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = True
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=False)
+
+    self.assertIsNone(creds)
+    self.assertIsNone(inv)
+    self.assertIsNotNone(self.tr._upload_thread)
+
+  def test__get_upload_flow_result_alive_blocking(self):
+    """Test _get_upload_flow_result returns result when thread is alive and blocking."""
+    mock_thread = self._setup_mock_upload()
+    mock_thread.is_alive.return_value = False
+
+    creds, inv = self.tr._get_upload_flow_result({}, block=True)
+
+    self.assertEqual(creds, 'creds')
+    self.assertEqual(inv, 'inv')
+    self.assertIsNone(self.tr._upload_thread)
+    mock_thread.join.assert_called_once_with()
+
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.is_upload_enabled',
+      return_value=False,
+  )
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
+      return_value=True,
+  )
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_get_upload_flow_result')
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner, 'run_tests_pretty', return_value=0
+  )
+  @mock.patch('atest.logstorage.background_uploader.start')
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_handle_native_tests')
+  @mock.patch.object(
+      atf_tr.AtestTradefedTestRunner, '_start_upload_flow_thread'
+  )
+  def test_run_tests_background_upload_not_ready(
+      self,
+      mock_start_thread,
+      mock_handle_native,
+      mock_bg_start,
+      mock_run_pretty,
+      mock_get_result,
+      mock_bg_enabled,
+      mock_upload_enabled,
+  ):
+    """Test run_tests skips upload when setup is not ready."""
+    mock_reporter = mock.Mock()
+    mock_thread = mock.Mock()
+    self.tr._upload_thread = mock_thread
+
+    # Simulate setup not ready: thread stays alive, returns None
+    mock_thread.is_alive.return_value = True
+    mock_get_result.return_value = (None, None)
+
+    self.tr.run_tests([MODULE2_INFO], {}, mock_reporter)
+
+    # Verify _get_upload_flow_result called with block=False
+    mock_get_result.assert_called_once_with({}, block=False)
+    # Verify background uploader NOT started
+    mock_bg_start.assert_not_called()
 
   @mock.patch(
       'atest.test_runners.atest_tf_test_runner.is_log_upload_enabled',
@@ -641,6 +854,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -658,6 +872,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -671,38 +886,96 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICELESS_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
             + ' -n --prioritize-host-config --skip-host-arch-check'
         ],
     )
 
+  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_parse_extra_args')
+  @mock.patch.object(
+      acme_utils,
+      'create_atest_execution_plan_suite_runner_test_args',
+  )
+  def test_generate_run_commands_with_execution_plans(
+      self, mock_create_exec_plan_args, mock_parse
+  ):
+    """Test generate_run_commands with execution plans."""
+    mock_parse.return_value = [], []
+    self._global_args.group_test = False
+    test_infos = [
+        test_info.TestInfo(
+            uc.MODULE_NAME,
+            atf_tr.AtestTradefedTestRunner.NAME,
+            set(),
+            data={'execution_plans': ['plan-a']},
+        )
+    ]
+
+    self.tr.generate_run_commands(test_infos, {})
+
+    mock_create_exec_plan_args.assert_called_once_with(test_infos)
+
+  @mock.patch('os.environ.get')
+  @mock.patch('atest.test_runners.atest_tf_test_runner.Path')
+  def test_get_host_framework_targets(self, mock_path, mock_env_get):
+    """Test _get_host_framework_targets method."""
+    mock_env_get.return_value = '/dummy/host/out'
+
+    mock_dir = mock.Mock()
+    mock_path.return_value.joinpath.return_value = mock_dir
+    mock_dir.is_dir.return_value = True
+
+    mock_jar1 = mock.Mock()
+    mock_jar1.stem = 'module1'
+    mock_jar2 = mock.Mock()
+    mock_jar2.stem = 'module2-hostdex'
+    mock_jar3 = mock.Mock()
+    mock_jar3.stem = 'module3'
+
+    mock_dir.glob.return_value = [mock_jar1, mock_jar2, mock_jar3]
+
+    self.tr.module_info = mock.Mock()
+    self.tr.module_info.is_module.side_effect = lambda x: x in [
+        'module1',
+        'module2',
+    ]
+
+    host_targets = self.tr._get_host_framework_targets()
+
+    self.assertIn('module1', host_targets)
+    self.assertIn('module2', host_targets)
+    self.assertNotIn('module3', host_targets)
+
   def test_flatten_test_filters(self):
     """Test flatten_test_filters method."""
     # No Flattening
-    filters = self.tr.flatten_test_filters({uc.CLASS_FILTER})
+    filters = atest_utils.flatten_test_filters({uc.CLASS_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.CLASS_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters({CLASS2_FILTER})
+    filters = atest_utils.flatten_test_filters({CLASS2_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([CLASS2_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters({uc.METHOD_FILTER})
+    filters = atest_utils.flatten_test_filters({uc.METHOD_FILTER})
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.METHOD_FILTER]), filters
     )
-    filters = self.tr.flatten_test_filters(
+    filters = atest_utils.flatten_test_filters(
         {uc.METHOD_FILTER, CLASS2_METHOD_FILTER}
     )
     unittest_utils.assert_strict_equal(
         self, frozenset([uc.METHOD_FILTER, CLASS2_METHOD_FILTER]), filters
     )
     # Flattening
-    filters = self.tr.flatten_test_filters({uc.METHOD_FILTER, METHOD2_FILTER})
+    filters = atest_utils.flatten_test_filters(
+        {uc.METHOD_FILTER, METHOD2_FILTER}
+    )
     unittest_utils.assert_strict_equal(
         self, filters, frozenset([uc.FLAT_METHOD_FILTER])
     )
-    filters = self.tr.flatten_test_filters({
+    filters = atest_utils.flatten_test_filters({
         uc.METHOD_FILTER,
         METHOD2_FILTER,
         CLASS2_METHOD_FILTER,
@@ -714,48 +987,48 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
   def test_flatten_test_infos(self):
     """Test _flatten_test_infos method."""
     # No Flattening
-    test_infos = self.tr._flatten_test_infos({uc.MODULE_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.MODULE_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.MODULE_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos([uc.MODULE_INFO, MODULE2_INFO])
+    test_infos = atest_utils.flatten_test_infos([uc.MODULE_INFO, MODULE2_INFO])
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.MODULE_INFO, MODULE2_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos({CLASS1_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS1_INFO})
     unittest_utils.assert_equal_testinfo_sets(self, test_infos, {CLASS1_INFO})
 
-    test_infos = self.tr._flatten_test_infos({uc.INT_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.INT_INFO})
     unittest_utils.assert_equal_testinfo_sets(self, test_infos, {uc.INT_INFO})
 
-    test_infos = self.tr._flatten_test_infos({uc.METHOD_INFO})
+    test_infos = atest_utils.flatten_test_infos({uc.METHOD_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.METHOD_INFO}
     )
 
     # Flattening
-    test_infos = self.tr._flatten_test_infos({CLASS1_INFO, CLASS2_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS1_INFO, CLASS2_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {FLAT_CLASS_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {CLASS1_INFO, uc.INT_INFO, CLASS2_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {uc.INT_INFO, FLAT_CLASS_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {CLASS1_INFO, uc.MODULE_INFO, CLASS2_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {CLASS1_CLASS2_MODULE_INFO}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {MODULE2_INFO, uc.INT_INFO, CLASS1_INFO, CLASS2_INFO, uc.GTF_INT_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
@@ -764,20 +1037,20 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         {uc.INT_INFO, uc.GTF_INT_INFO, FLAT_CLASS_INFO, MODULE2_INFO},
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {uc.METHOD_INFO, CLASS2_METHOD_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {METHOD_AND_CLASS2_METHOD}
     )
 
-    test_infos = self.tr._flatten_test_infos(
+    test_infos = atest_utils.flatten_test_infos(
         {uc.METHOD_INFO, METHOD2_INFO, CLASS2_METHOD_INFO}
     )
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {METHOD_METHOD2_AND_CLASS2_METHOD}
     )
-    test_infos = self.tr._flatten_test_infos({
+    test_infos = atest_utils.flatten_test_infos({
         uc.METHOD_INFO,
         METHOD2_INFO,
         CLASS2_METHOD_INFO,
@@ -790,14 +1063,14 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         {uc.INT_INFO, MODULE2_INFO, METHOD_METHOD2_AND_CLASS2_METHOD},
     )
 
-    test_infos = self.tr._flatten_test_infos({CLASS3_INFO, CLASS4_INFO})
+    test_infos = atest_utils.flatten_test_infos({CLASS3_INFO, CLASS4_INFO})
     unittest_utils.assert_equal_testinfo_sets(
         self, test_infos, {FLAT2_CLASS_INFO}
     )
 
   @mock.patch.object(test_finder_utils, 'get_test_config_and_srcs')
-  def test_create_test_args(self, mock_config):
-    """Test _create_test_args method."""
+  def test_create_test_args_skip_loading_config_jar(self, mock_config):
+    """Test _create_test_args setting --skip-loading-config-jar."""
     # Only compile '--skip-loading-config-jar' in TF if it's not
     # INTEGRATION finder or the finder property isn't set.
     mock_config.return_value = '', ''
@@ -859,6 +1132,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -874,6 +1148,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -903,6 +1178,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release',
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
@@ -938,6 +1214,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 template=self.tr._TF_DEVICE_TEST_TEMPLATE,
                 device_early_release=' --no-early-device-release',
                 tf_customize_template='--template:map {}={}',
+                test=atf_tr.ATEST_XML,
             ).format(tf_tmplate_key1, tf_tmplate_val1)
         ],
     )
@@ -959,6 +1236,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 tf_customize_template=(
                     '--template:map {}={} --template:map {}={}'
                 ),
+                test=atf_tr.ATEST_XML,
             ).format(
                 tf_tmplate_key1,
                 tf_tmplate_val1,
@@ -1028,46 +1306,60 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                 tf_customize_template='',
                 device_early_release=' --no-early-device-release '
                 + extra_tf_arg,
+                test=atf_tr.ATEST_XML,
             )
         ],
     )
 
-  @mock.patch.object(atest_utils, 'get_config_parameter')
-  @mock.patch.object(test_finder_utils, 'get_test_config_and_srcs')
-  def test_is_parameter_auto_enabled_cfg(self, mock_config, mock_cfg_para):
-    """test _is_parameter_auto_enabled_cfg method."""
-    # Test if TF_PARA_INSTANT_APP is match
-    mock_config.return_value = 'test_config', ''
-    mock_cfg_para.return_value = {
-        list(constants.DEFAULT_EXCLUDE_PARAS)[1],
-        list(constants.DEFAULT_EXCLUDE_PARAS)[0],
-    }
-    self.assertFalse(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
-    # Test if DEFAULT_EXCLUDE_NOT_PARAS is match
-    mock_cfg_para.return_value = {
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[0],
-    }
-    self.assertFalse(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
-    # Test if have parameter not in default exclude paras
-    mock_cfg_para.return_value = {
-        'not match parameter',
-        list(constants.DEFAULT_EXCLUDE_PARAS)[1],
-        list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
-    }
-    self.assertTrue(
-        atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
-            ['test_info'], 'module_info_obj'
-        )
-    )
+  @mock.patch.object(background_uploader, 'start')
+  def test_start_background_uploader(self, mock_start):
+    """Test background_uploader.start is called."""
+    extra_args = {constants.INVOCATION_ID: 'I123'}
+    run_id = 'run-id'
+
+    background_uploader.start(self.tr.results_dir, run_id, extra_args)
+
+    mock_start.assert_called_once_with(self.tr.results_dir, run_id, extra_args)
+
+  def test_is_parameter_auto_enabled_cfg(self):
+    """Test _is_parameter_auto_enabled_cfg method."""
+    with mock.patch.object(
+        atest_utils, 'get_config_parameter'
+    ) as mock_cfg_para, mock.patch.object(
+        test_finder_utils, 'get_test_config_and_srcs'
+    ) as mock_config:
+      # Test if TF_PARA_INSTANT_APP is match
+      mock_config.return_value = 'test_config', ''
+      mock_cfg_para.return_value = {
+          list(constants.DEFAULT_EXCLUDE_PARAS)[1],
+          list(constants.DEFAULT_EXCLUDE_PARAS)[0],
+      }
+      self.assertFalse(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
+      # Test if DEFAULT_EXCLUDE_NOT_PARAS is match
+      mock_cfg_para.return_value = {
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[0],
+      }
+      self.assertFalse(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
+      # Test if have parameter not in default exclude paras
+      mock_cfg_para.return_value = {
+          'not match parameter',
+          list(constants.DEFAULT_EXCLUDE_PARAS)[1],
+          list(constants.DEFAULT_EXCLUDE_NOT_PARAS)[2],
+      }
+      self.assertTrue(
+          atf_tr.AtestTradefedTestRunner._is_parameter_auto_enabled_cfg(
+              ['test_info'], 'module_info_obj'
+          )
+      )
 
   @mock.patch.object(
       atf_tr.AtestTradefedTestRunner,
@@ -1183,7 +1475,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     test_info_with_aggregate_metrics = test_info.TestInfo(
         test_name='perf_test', test_runner='test_runner', build_targets=set()
     )
-    test_info_with_aggregate_metrics.aggregate_metrics_result = True
 
     run_cmd = self.tr.generate_run_commands(
         [test_info_with_aggregate_metrics],
@@ -1219,6 +1510,44 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     self.assertFalse(constants.TF_MODULE_FILTER in args)
     self.assertTrue(constants.TF_INCLUDE_FILTER in args)
+
+  def test_create_test_args_using_execution_plan_suite_runner(self):
+    """Test _create_test_args when using AtestExecutionPlanSuiteRunner."""
+    test_info1 = test_info.TestInfo(
+        test_name='test1',
+        test_runner='some_runner',
+        build_targets=set(),
+        data={'execution_plans': ['plan1', 'plan2']},
+    )
+    test_info2 = test_info.TestInfo(
+        test_name='test2',
+        test_runner='some_runner',
+        build_targets=set(),
+        data={'execution_plans': ['plan3']},
+    )
+    test_infos = [test_info1, test_info2]
+    with mock.patch(
+        'atest.atest_utils.get_build_out_dir'
+    ) as mock_get_build_out_dir:
+      zip_path = '/path/to/out/soong/test-configs.zip'
+      mock_get_build_out_dir.return_value = zip_path
+      args = self.tr._create_test_args(test_infos, {})
+      expected_args = [
+          '--execution-plans',
+          'plan1',
+          '--execution-plans',
+          'plan2',
+          '--execution-plans',
+          'plan3',
+          '--extra-file',
+          f'test-configs.zip={zip_path}',
+          '--config-zip-paths',
+          'test-configs.zip',
+      ]
+      self.assertEqual(args, expected_args)
+      mock_get_build_out_dir.assert_called_once_with(
+          acme_utils.TEST_CONFIGS_ZIP_PATH
+      )
 
   @mock.patch.object(
       atf_tr.AtestTradefedTestRunner,
@@ -1514,6 +1843,20 @@ class ExtraArgsTest(AtestTradefedTestRunnerUnittests):
         cmd[0],
     )
 
+  def test_args_with_run_in_compatibility_mode_and_generate_in_run_cmd(self):
+    extra_args = {constants.RUN_IN_COMPATIBILITY_MODE: True}
+
+    cmd = self.tr.generate_run_commands([], extra_args)
+
+    self.assertTokensIn(
+        [
+            '--enable-parameterized-modules',
+            '--module-parameter',
+            'compatibility_mode',
+        ],
+        cmd[0],
+    )
+
   def test_args_with_user_type_and_generate_in_run_cmd(self):
     extra_args = {constants.USER_TYPE: 'hello_user'}
 
@@ -1659,9 +2002,95 @@ class DeviceDrivenTestTest(module_info_unittest_base.ModuleInfoTest):
     }
 
     runner.get_test_runner_build_reqs(test_infos)
+    _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+    atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
     env = runner.generate_env_vars(dict())
 
     self.assertSetEqual(set(env['ATEST_HOST_JARS'].split(':')), expect_path)
+
+  @mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': ANDROID_HOST_OUT})
+  def test_host_jar_env_preserves_order(self):
+    tf_host_jar_path = os.path.join(ANDROID_HOST_OUT, 'tradefed.jar')
+    atest_host_jar_path = os.path.join(ANDROID_HOST_OUT, 'atest-tradefed.jar')
+    host_required_jar_path = os.path.join(ANDROID_HOST_OUT, 'host-required.jar')
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='hello_world_test', host_deps=['host-required']
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='tradefed', installed=[tf_host_jar_path]
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='atest-tradefed', installed=[atest_host_jar_path]
+            ),
+            module_info_unittest_base.host_jar_module(
+                name='host-required', installed=[host_required_jar_path]
+            ),
+        ]
+    )
+    test_infos = [test_info_of('hello_world_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+    )
+
+    runner.get_test_runner_build_reqs(test_infos)
+    _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+    atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
+    env = runner.generate_env_vars(dict())
+
+    jars = env['ATEST_HOST_JARS'].split(':')
+    expected_order = [
+        atest_host_jar_path,
+        tf_host_jar_path,
+        host_required_jar_path,
+    ]
+
+    self.assertEqual(jars, expected_order)
+
+  def test_host_jar_env_includes_testcases_jars(self):
+    with tempfile.TemporaryDirectory() as temp_dir:
+      with mock.patch.dict('os.environ', {'ANDROID_HOST_OUT': temp_dir}):
+        tf_host_jar_path = os.path.join(temp_dir, 'tradefed.jar')
+        atest_host_jar_path = os.path.join(temp_dir, 'atest-tradefed.jar')
+        host_required_jar_path = os.path.join(temp_dir, 'host-required.jar')
+
+        # Create the testcases directory and a dummy jar
+        testcases_dir = os.path.join(temp_dir, 'testcases', 'host-required')
+        os.makedirs(testcases_dir)
+        dummy_jar = os.path.join(testcases_dir, 'a.jar')
+        with open(dummy_jar, 'w') as f:
+          f.write('dummy')
+
+        mod_info = self.create_module_info(
+            modules=[
+                module_info_unittest_base.device_driven_test_module(
+                    name='hello_world_test', host_deps=['host-required']
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='tradefed', installed=[tf_host_jar_path]
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='atest-tradefed', installed=[atest_host_jar_path]
+                ),
+                module_info_unittest_base.host_jar_module(
+                    name='host-required', installed=[host_required_jar_path]
+                ),
+            ]
+        )
+        test_infos = [test_info_of('hello_world_test')]
+        runner = atf_tr.AtestTradefedTestRunner(
+            'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+        )
+
+        runner.get_test_runner_build_reqs(test_infos)
+        _, runtime_targets = runner._get_test_runner_reqs_minimal(test_infos)
+        atf_tr.AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
+
+        env = runner.generate_env_vars(dict())
+        jars = env['ATEST_HOST_JARS'].split(':')
+
+        self.assertIn(dummy_jar, jars)
 
   def test_host_driven_device_test(self):
     mod_info = self.create_module_info(
@@ -1867,6 +2296,63 @@ class DevicelessTestTest(module_info_unittest_base.ModuleInfoTest):
     deps = runner.get_test_runner_build_reqs(test_infos)
 
     self.assertContainsSubset(expect_deps, deps)
+
+  def test_ravenwood_runtime_is_added_to_build_targets(self):
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    # Mock is_ravenwood_test to return True for our test
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info
+    )
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertIn(constants.RAVENWOOD_RUNTIME, deps)
+
+  def test_ravenwood_runtime_is_added_to_minimal_build_targets(self):
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner(
+        'result_dir', {constants.HOST: False}, mod_info, minimal_build=True
+    )
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertIn(constants.RAVENWOOD_RUNTIME, deps)
+
+  @mock.patch('atest.atest_configs.GLOBAL_ARGS')
+  def test_ravenwood_runtime_is_not_added_to_build_targets_when_disabled(
+      self, mock_global_args
+  ):
+    mock_global_args.no_build_ravenwood_runtime = True
+    mod_info = self.create_module_info(
+        modules=[
+            module_info_unittest_base.device_driven_test_module(
+                name='my_ravenwood_test'
+            )
+        ]
+    )
+    mod_info.is_ravenwood_test = mock.Mock(return_value=True)
+    test_infos = [test_info_of('my_ravenwood_test')]
+    runner = atf_tr.AtestTradefedTestRunner('result_dir', {}, mod_info)
+
+    deps = runner.get_test_runner_build_reqs(test_infos)
+
+    self.assertNotIn(constants.RAVENWOOD_RUNTIME, deps)
 
 
 class TestExtraArgsToTfArgs(unittest.TestCase):

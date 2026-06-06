@@ -23,6 +23,7 @@ from abc import ABC, abstractmethod
 import dataclasses
 import enum
 from functools import partial
+from importlib import resources
 import json
 import logging
 import os
@@ -31,6 +32,8 @@ import re
 import select
 import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Dict, List, Set, Tuple
@@ -42,9 +45,12 @@ from atest import constants
 from atest import module_info
 from atest import result_reporter
 from atest import rollout_control
+from atest.acme import acme_utils
 from atest.atest_enum import DetectType, ExitCode
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
+from atest.logstorage import background_uploader
+from atest.logstorage import log_uploader
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.test_finders import test_finder_utils
@@ -74,6 +80,8 @@ EXEC_DEPENDENCIES = ('adb', 'fastboot')
 
 LOG_FOLDER_NAME = 'log'
 
+_SUBPROCESS_OUTPUT_TRADEFED_FILE = 'subprocess_output_tradefed.txt'
+
 _INTEGRATION_FINDERS = frozenset(['', 'INTEGRATION', 'INTEGRATION_FILE_PATH'])
 
 # AAPT binary name
@@ -94,6 +102,9 @@ _TF_EXIT_CODE = [
 
 # The environment variable for TF preparer incremental setup.
 _INCREMENTAL_SETUP_KEY = 'TF_PREPARER_INCREMENTAL_SETUP'
+
+ATEST_XML = 'atest'
+ATEST_EXECUTION_PLAN_XML = 'atest-execution-plan'
 
 
 class Error(Exception):
@@ -141,7 +152,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
   )
   _RUN_CMD = (
       '{env} {exe} {template} '
-      '--template:map test=atest '
+      '--template:map test={test} '
       '--template:map log_saver={log_saver} '
       '{tf_customize_template} {log_args} {args}'
   )
@@ -167,6 +178,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
   ):
     """Init stuff for base class."""
     super().__init__(results_dir, **kwargs)
+    self._upload_thread = None
+    self._upload_result = (None, None, {})
     self.module_info = mod_info
     self.log_path = os.path.join(results_dir, LOG_FOLDER_NAME)
     # (b/275537997) results_dir could be '' in test_runner_handler; only
@@ -337,6 +350,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     # Set google service key if it's available or found before
     # running tests.
     self._try_set_gts_authentication_key()
+
+    if self._minimal_build:
+      _, runtime_targets = self._get_test_runner_reqs_minimal(test_infos)
+      AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
     result = 0
     upload_start = time.time()
     invocation_properties = {'atest_run_id': metrics.get_run_id()}
@@ -345,15 +362,19 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       logging.debug('perf mode is enabled, setting extra invocation properties')
       perf_mode.set_invocation_properties(invocation_properties)
 
-    creds, inv = (
-        logstorage_utils.do_upload_flow(extra_args, invocation_properties)
-        if logstorage_utils.is_upload_enabled(extra_args)
-        else (None, None)
-    )
-    metrics.LocalDetectEvent(
-        detect_type=DetectType.UPLOAD_FLOW_MS,
-        result=int((time.time() - upload_start) * 1000),
-    )
+    creds, inv = None, None
+    if logstorage_utils.is_upload_enabled(extra_args):
+      # Start upload flow early to ensure
+      # INVOCATION_ID is set for generate_run_commands.
+      self._start_upload_flow_thread(extra_args, invocation_properties)
+      creds, inv = self._get_upload_flow_result(extra_args, block=True)
+      metrics.LocalDetectEvent(
+          detect_type=DetectType.UPLOAD_FLOW_MS,
+          result=int((time.time() - upload_start) * 1000),
+      )
+    elif logstorage_utils.is_background_upload_enabled(extra_args):
+      self._start_upload_flow_thread(extra_args, invocation_properties)
+
     try:
       verify_key = atest_utils.get_verify_key(
           [test_infos[0].test_name], extra_args
@@ -392,6 +413,17 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           )
         finally:
           logging.disable(logging.NOTSET)
+
+      if logstorage_utils.is_background_upload_enabled(extra_args):
+        _, inv = self._get_upload_flow_result(extra_args, block=False)
+        if inv:
+          reporter.test_result_link = (
+              constants.RESULT_LINK % inv['invocationId']
+          )
+          reporter.is_background_upload = True
+          background_uploader.start(
+              self.results_dir, metrics.get_run_id(), extra_args
+          )
     return result
 
   def run_tests_raw(self, test_infos, extra_args, reporter):
@@ -438,6 +470,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         not extra_args.get(constants.VERBOSE, False)
         and atest_utils.is_atty_terminal()
         and rollout_control.rolling_tf_subprocess_output.is_enabled()
+        and not atest_utils.is_agentic_invocation()
     )
 
     logging.debug('Running test: %s', run_cmds[0])
@@ -463,14 +496,40 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
               subproc.stdout,
               height if height else atest_utils.DEFAULT_OUTPUT_ROLLING_LINES,
           ),
+          kwargs={
+              'log_file_path': os.path.join(
+                  self.results_dir, _SUBPROCESS_OUTPUT_TRADEFED_FILE
+              )
+          },
       ).start()
 
-    self.handle_subprocess(
-        subproc,
-        partial(self._start_monitor, server, subproc, reporter, extra_args),
-    )
-    server.close()
+    try:
+      self.handle_subprocess(
+          subproc,
+          partial(self._start_monitor, server, subproc, reporter, extra_args),
+      )
+    except TradeFedExitError as e:
+      atest_utils.colorful_print(str(e), constants.RED)
+    finally:
+      server.close()
     ret_code |= self.wait_for_subprocess(subproc)
+
+    if ret_code and is_rolling_output:
+      log_file_path = os.path.join(
+          self.results_dir, _SUBPROCESS_OUTPUT_TRADEFED_FILE
+      )
+      if os.path.exists(log_file_path):
+        atest_utils.colorful_print(
+            '\nTradeFed subprocess execution failed. Raw output before the'
+            ' TradeFed subprocess exited abnormally:',
+            constants.RED,
+        )
+        try:
+          with open(log_file_path, 'r', encoding='utf-8') as f:
+            print(f.read())
+        except IOError as e:
+          logging.debug('Failed to read log file %s: %s', log_file_path, e)
+
     return ret_code
 
   # pylint: disable=too-many-branches
@@ -535,7 +594,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         if tf_subproc.poll() is not None and len(inputs) == 1:
           inputs.pop().close()
           if not reporter.all_test_results:
-            if atest_configs.GLOBAL_ARGS.user_type:
+            module_started = any(
+                h.state.get('current_group') for h in event_handlers.values()
+            )
+            if atest_configs.GLOBAL_ARGS.user_type and not module_started:
               atest_utils.colorful_print(
                   "The test module doesn't support "
                   f"'{atest_configs.GLOBAL_ARGS.user_type}' "
@@ -543,11 +605,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
                   constants.RED,
               )
             atest_utils.colorful_print(
-                r'No test results available. TradeFed did not find'
-                r' any test cases to run. This is possibly due to'
-                r' the no tests matching the current test filters'
-                r' or misconfigured AndroidTest.xml. Test Logs'
-                r' are saved in '
+                r'No test results available from TradeFed. This is possibly'
+                r' due to no tests matching the current test filters,'
+                r' a misconfigured AndroidTest.xml, or an internal crash from'
+                r' the TradeFed process. Test Logs are saved in '
                 f'{reporter.log_path}.',
                 constants.RED,
                 constants.WHITE,
@@ -683,7 +744,13 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           [str(module_host_jars[0])] if module_host_jars else []
       )
 
-    env_vars['ATEST_HOST_JARS'] = ':'.join(set(all_host_jars))
+      # Add all jars in the testcases directory for this module to the classpath.
+      testcases_dir = Path(os.getenv(constants.ANDROID_HOST_OUT)).joinpath(
+          'testcases', target.module_name
+      )
+      if testcases_dir.is_dir():
+        all_host_jars.extend([str(p) for p in testcases_dir.glob('*.jar')])
+    env_vars['ATEST_HOST_JARS'] = ':'.join(dict.fromkeys(all_host_jars))
     logging.debug(
         'Set env ATEST_HOST_JARS: %s.', env_vars.get('ATEST_HOST_JARS')
     )
@@ -722,20 +789,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     if not self._minimal_build:
       return False
 
-    unsupported = set()
-    for t_info in test_infos:
-      if t_info.test_finder in [
-          'CONFIG',
-          'INTEGRATION',
-          'INTEGRATION_FILE_PATH',
-      ]:
-        unsupported.add(t_info.test_name)
-      # For ltp and kselftest, keep it as no-minimal-build.
-      elif t_info.test_name in (
-          constants.REQUIRED_LTP_TEST_MODULES
-          + constants.REQUIRED_KSELFTEST_TEST_MODULES
-      ):
-        unsupported.add(t_info.test_name)
+    unsupported = {
+        info.test_name
+        for info in test_infos
+        if not info.supports_minimal_build()
+    }
 
     if not unsupported:
       return True
@@ -759,8 +817,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         Set of build targets.
     """
     if self._use_minimal_build(test_infos):
-      return self._get_test_runner_reqs_minimal(test_infos)
+      build_targets, _ = self._get_test_runner_reqs_minimal(test_infos)
+      return build_targets
 
+    self._minimal_build = False
     return self._get_test_runner_build_reqs_maximal(test_infos)
 
   def _get_test_runner_build_reqs_maximal(
@@ -772,6 +832,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       build_req = {constants.GTF_TARGET}
     # Always add ATest's own TF target.
     build_req.add(constants.ATEST_TF_MODULE)
+
+    # Add dependencies required by atest_tradefed.sh
+    build_req.add('loganalysis')
+    build_req.add('grpc-java-netty')
+    build_req.add('netty-unshaded-1.56.0')
     # Add adb if we can't find it.
     for executable in EXEC_DEPENDENCIES:
       if self._is_missing_exec(executable):
@@ -782,31 +847,55 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     # host jars break the test.
     build_req |= self._get_host_framework_targets()
 
+    # Add ravenwood-runtime if there is any ravenwood test.
+    if not self._no_build_ravenwood_runtime() and self._has_ravenwood_test(
+        test_infos
+    ):
+      build_req.add(constants.RAVENWOOD_RUNTIME)
+
     if not self._skip_test_build:
       build_req |= trb.gather_build_targets(test_infos)
     return build_req
 
+  def _has_ravenwood_test(self, test_infos: List[test_info.TestInfo]) -> bool:
+    """Checks whether there is any ravenwood test in the test_infos."""
+    for t_info in test_infos:
+      mod_info = self.module_info.get_module_info(t_info.module_name)
+      if mod_info and self.module_info.is_ravenwood_test(mod_info):
+        return True
+    return False
+
+  def _no_build_ravenwood_runtime(self) -> bool:
+    """Return if the no_build_ravenwood_runtime option is set"""
+    return getattr(
+        atest_configs.GLOBAL_ARGS, 'no_build_ravenwood_runtime', False
+    )
+
   def _get_test_runner_reqs_minimal(
       self, test_infos: List[test_info.TestInfo]
-  ) -> Set[str]:
-
+  ) -> Tuple[Set[str], List[Target]]:
     build_targets = set()
-    runtime_targets = set()
+    runtime_targets = []
 
     for info in test_infos:
       test = self._create_test(info)
       build_targets.update(test.query_build_targets(self._skip_test_build))
-      runtime_targets.update(test.query_runtime_targets())
-
-    AtestTradefedTestRunner._MINIMAL_BUILD_TARGETS = runtime_targets
+      runtime_targets.extend(test.query_runtime_targets())
 
     build_targets = {t.name() for t in build_targets}
+    runtime_targets = list(dict.fromkeys(runtime_targets))
 
-    return build_targets
+    # Add ravenwood-runtime if there is any ravenwood test.
+    if not self._no_build_ravenwood_runtime() and self._has_ravenwood_test(
+        test_infos
+    ):
+      build_targets.add(constants.RAVENWOOD_RUNTIME)
+
+    return build_targets, runtime_targets
 
   def _create_test(self, t_info: test_info.TestInfo) -> Test:
 
-    info = self.module_info.get_module_info(t_info.raw_test_name)
+    info = self.module_info.get_module_info(t_info.module_name)
 
     if not info:
       # In cases module info does not exist (e.g. TF integration tests), use the
@@ -814,7 +903,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       # tests have their corresponding module info and only rely on the module
       # info to determine the test type.
       atest_utils.print_and_log_warning(
-          'Could not find module information for %s', t_info.raw_test_name
+          'Could not find module information for %s', t_info.module_name
       )
       return self._guess_test_type_for_missing_module(t_info)
 
@@ -837,9 +926,15 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         not self._is_host_enabled
         and t_info.get_supported_exec_mode() != constants.DEVICELESS_TEST
     ):
-      return DeviceTest(None, Variant.DEVICE, t_info.mainline_modules)
+      return DeviceTest(
+          {constants.MODULE_INFO_ID: t_info.module_name},
+          Variant.DEVICE,
+          t_info.mainline_modules,
+      )
 
-    return DevicelessTest(None, Variant.HOST)
+    return DevicelessTest(
+        {constants.MODULE_INFO_ID: t_info.module_name}, Variant.HOST
+    )
 
   def _get_host_framework_targets(self) -> Set[str]:
     """Get the build targets for all the existing jars under host framework.
@@ -857,8 +952,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     if framework_host_dir.is_dir():
       jars = framework_host_dir.glob('*.jar')
       for jar in jars:
-        if self.module_info.is_module(jar.stem):
-          host_targets.add(jar.stem)
+        file_name = jar.stem
+        if file_name.endswith('-hostdex'):
+          file_name = file_name[: -len('-hostdex')]
+        if self.module_info.is_module(file_name):
+          host_targets.add(file_name)
       logging.debug('Found exist host framework target:%s', host_targets)
     return host_targets
 
@@ -920,6 +1018,10 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     """
     if perf_mode.is_perf_test(test_infos=test_infos):
       self.run_cmd_dict['template'] = perf_mode.PERF_TEST_TEMPLATE
+    elif any(
+        'power-performance-tests' in t.compatibility_suites for t in test_infos
+    ):
+      self.run_cmd_dict['template'] = 'template/power-performance-tests-base'
     elif extra_args.get(constants.USE_TF_MIN_BASE_TEMPLATE):
       self.run_cmd_dict['template'] = self._TF_LOCAL_MIN
     else:
@@ -928,11 +1030,16 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           if extra_args.get(constants.HOST)
           else self._TF_DEVICE_TEST_TEMPLATE
       )
+    if acme_utils.use_atest_execution_plan_suite_runner(test_infos):
+      self.run_cmd_dict['test'] = ATEST_EXECUTION_PLAN_XML
+    else:
+      self.run_cmd_dict['test'] = ATEST_XML
 
     args = self._create_test_args(test_infos, extra_args)
 
     # Create a copy of args as more args could be added to the list.
     test_args = list(args)
+
     if port:
       test_args.extend(['--subprocess-report-port', str(port)])
     if extra_args.get(constants.INVOCATION_ID, None):
@@ -954,6 +1061,16 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       test_args.append(
           '--stub-build-target %s' % extra_args[constants.BUILD_TARGET]
       )
+
+    if logstorage_utils.is_background_upload_enabled(extra_args):
+      test_args.extend([
+          '--template:map',
+          'reporters=template/reporters/atest_proto_reporter',
+          '--proto-output-file',
+          self.log_args['proto_path'],
+          '--no-use-delimited-api',
+      ])
+
     for info in test_infos:
       if atest_utils.get_test_and_mainline_modules(info.test_name):
         # TODO(b/253641058) Remove this once mainline module
@@ -967,6 +1084,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     log_level = 'VERBOSE'
     test_args.extend(['--log-level-display', log_level])
     test_args.extend(['--log-level', log_level])
+
+    # Sometimes required for getting test results in real time during TF run (b/407065783).
+    test_args.append('--remove-module-buffering')
 
     # Set no-early-device-release by default to speed up TF teardown time.
     # TODO(b/300882567) remove this forever when it's the default behavor.
@@ -1010,6 +1130,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     for_test_mapping = test_infos and test_infos[0].from_test_mapping
     if is_log_upload_enabled(extra_args):
       test_args.extend(atest_utils.get_result_server_args(for_test_mapping))
+
     self.run_cmd_dict['args'] = ' '.join(test_args)
     self.run_cmd_dict['tf_customize_template'] = (
         self._extract_customize_tf_templates(extra_args)
@@ -1026,108 +1147,51 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     logging.debug('TF test runner generated run commands %s', run_commands)
     return run_commands
 
-  def _flatten_test_infos(self, test_infos):
-    """Sort and group test_infos by module_name and sort and group filters
+  def _start_upload_flow_thread(self, extra_args, invocation_properties):
+    """Starts a background thread to handle the upload flow creation."""
 
-    by class name.
+    def _thread_target():
+      try:
+        # Use a temporary dict to capture updates from do_upload_flow
+        # without affecting the main thread's extra_args prematurely.
+        temp_args = {}
+        creds, inv = logstorage_utils.do_upload_flow(
+            temp_args, invocation_properties
+        )
+        self._upload_result = (creds, inv, temp_args)
+      except Exception as e:
+        logging.error('Error in background upload flow creation: %s', e)
 
-        Example of three test_infos in a set:
-            Module1, {(classA, {})}
-            Module1, {(classB, {Method1})}
-            Module1, {(classB, {Method2}}
-        Becomes a set with one element:
-            Module1, {(ClassA, {}), (ClassB, {Method1, Method2})}
-        Where:
-              Each line is a test_info namedtuple
-              {} = Frozenset
-              () = TestFilter namedtuple
+    self._upload_thread = threading.Thread(target=_thread_target, daemon=True)
+    self._upload_thread.start()
 
-    Args:
-        test_infos: A list of TestInfo namedtuples.
+  def _get_upload_flow_result(self, extra_args, block):
+    """Waits for and returns the background upload flow result."""
+    if self._upload_thread:
+      if not block and self._upload_thread.is_alive():
+        return None, None
+      self._upload_thread.join()
+      self._upload_thread = None
 
-    Returns:
-        A list of TestInfos flattened.
-    """
-    results = []
-    for module, group in atest_utils.sort_and_group(
-        test_infos, lambda x: x.test_name
-    ):
+    if not self._upload_result:
+      return None, None
 
-      # module is a string, group is a generator of grouped TestInfos.
-      # Module Test, so flatten test_infos:
-      no_filters = False
-      filters = set()
-      test_runner = None
-      test_finder = None
-      build_targets = set()
-      data = {}
-      module_args = []
-      for test_info_i in group:
-        data.update(test_info_i.data)
-        # Extend data with constants.TI_MODULE_ARG instead of
-        # overwriting.
-        module_args.extend(test_info_i.data.get(constants.TI_MODULE_ARG, []))
-        test_runner = test_info_i.test_runner
-        test_finder = test_info_i.test_finder
-        build_targets |= test_info_i.build_targets
-        test_filters = test_info_i.data.get(constants.TI_FILTER)
-        if not test_filters or no_filters:
-          # test_info wants whole module run, so hardcode no filters.
-          no_filters = True
-          filters = set()
-          continue
-        filters |= test_filters
-      if module_args:
-        data[constants.TI_MODULE_ARG] = module_args
-      data[constants.TI_FILTER] = self.flatten_test_filters(filters)
-      results.append(
-          test_info.TestInfo(
-              test_name=module,
-              test_runner=test_runner,
-              test_finder=test_finder,
-              build_targets=build_targets,
-              data=data,
-          )
-      )
-    return results
+    creds, inv, temp_args = self._upload_result
 
-  @staticmethod
-  def flatten_test_filters(filters):
-    """Sort and group test_filters by class_name.
+    if inv:
+      # Sync the IDs back to the main extra_args
+      if temp_args:
+        # Full flow (sync upload case)
+        for key in [
+            constants.INVOCATION_ID,
+            constants.WORKUNIT_ID,
+            constants.LOCAL_BUILD_ID,
+            constants.BUILD_TARGET,
+        ]:
+          if key in temp_args:
+            extra_args[key] = temp_args[key]
 
-        Example of three test_filters in a frozenset:
-            classA, {}
-            classB, {Method1}
-            classB, {Method2}
-        Becomes a frozenset with these elements:
-            classA, {}
-            classB, {Method1, Method2}
-        Where:
-            Each line is a TestFilter namedtuple
-            {} = Frozenset
-
-    Args:
-        filters: A frozenset of test_filters.
-
-    Returns:
-        A frozenset of test_filters flattened.
-    """
-    results = set()
-    for class_name, group in atest_utils.sort_and_group(
-        filters, lambda x: x.class_name
-    ):
-
-      # class_name is a string, group is a generator of TestFilters
-      assert class_name is not None
-      methods = set()
-      for test_filter in group:
-        if not test_filter.methods:
-          # Whole class should be run
-          methods = set()
-          break
-        methods |= test_filter.methods
-      results.add(test_info.TestFilter(class_name, frozenset(methods)))
-    return frozenset(results)
+    return creds, inv
 
   def _is_all_tests_parameter_auto_enabled(self, test_infos):
     """Check if all the test infos are parameter auto enabled.
@@ -1142,26 +1206,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         return False
     return True
 
-  def _create_test_args(
-      self, test_infos: list[TestInfo], extra_args: Dict[str, Any]
-  ) -> list[str]:
-    """Compile TF command line args based on the given test infos.
-
-    Args:
-        test_infos: A list of TestInfo instances.
-        extra_args: A Dict of extra args for test runners to utilize.
-
-    Returns: A list of TF arguments to run the tests.
-    """
+  def _create_atest_runner_args(self, test_infos: List[TestInfo]) -> List[str]:
+    """Create test arguments for invoking AtestRunner."""
     args = []
-    if not test_infos:
-      return []
-
-    if atest_configs.GLOBAL_ARGS.group_test:
-      test_infos = self._flatten_test_infos(test_infos)
-
-    has_integration_test = False
-
     # Because current --include-filter arg will not working if ATest pass
     # both --module and --include-filter to TF, only test by --module will
     # be run. Make a check first, only use --module if all tests are all
@@ -1173,10 +1220,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       use_module_arg = self._is_all_tests_parameter_auto_enabled(test_infos)
 
     for info in test_infos:
-      # Integration test exists in TF's jar, so it must have the option
-      # if it's integration finder.
-      if info.test_finder in _INTEGRATION_FINDERS:
-        has_integration_test = True
       # For non-parameterize test module, use --include-filter, but for
       # tests which have auto enable parameterize config use --module
       # instead.
@@ -1204,17 +1247,49 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
               option_value=option[1],
           )
           args.extend([constants.TF_MODULE_ARG, module_arg])
+    return args
 
-    # Add ATest include filter
+  def _create_test_args(
+      self, test_infos: list[TestInfo], extra_args: Dict[str, Any]
+  ) -> list[str]:
+    """Compile TF command line args based on the given test infos.
+
+    Args:
+        test_infos: A list of TestInfo instances.
+        extra_args: A Dict of extra args for test runners to utilize.
+
+    Returns: A list of TF arguments to run the tests.
+    """
+    args = []
+    if not test_infos:
+      return []
+
+    if atest_configs.GLOBAL_ARGS.group_test:
+      test_infos = atest_utils.flatten_test_infos(test_infos)
+
+    if acme_utils.use_atest_execution_plan_suite_runner(test_infos):
+      args.extend(
+          acme_utils.create_atest_execution_plan_suite_runner_test_args(
+              test_infos
+          )
+      )
+    else:
+      args.extend(self._create_atest_runner_args(test_infos))
+
+    # Add args common to both TF runners.
+
+    # Add ATest include filter.
     args.extend(
         get_include_filter(
             test_infos, extra_args.get(constants.TEST_FILTER, None)
         )
     )
 
+    # Integration test exists in TF's jar, so it must have the option if it's
+    # integration finder.
     # TODO (b/141090547) Pass the config path to TF to load configs.
     # Compile option in TF if finder is not INTEGRATION or not set.
-    if not has_integration_test:
+    if not any(info.test_finder in _INTEGRATION_FINDERS for info in test_infos):
       args.append(constants.TF_SKIP_LOADING_CONFIG_JAR)
     return args
 
@@ -1470,6 +1545,11 @@ def extra_args_to_tf_args(
       # custom args value is a list.
       lambda arg_value: arg_value,
       constants.ALL_ABI: constant_list('--all-abi'),
+      constants.RUN_IN_COMPATIBILITY_MODE: constant_list(
+          constants.TF_ENABLE_PARAMETERIZED_MODULES,
+          constants.TF_MODULE_PARAMETER,
+          'compatibility_mode',
+      ),
       constants.INSTANT: constant_list(
           constants.TF_ENABLE_PARAMETERIZED_MODULES,
           constants.TF_MODULE_PARAMETER,
@@ -1543,6 +1623,11 @@ def extra_args_to_tf_args(
           '--test-arg',
           (
               'com.android.compatibility.testtype.LibcoreTest:'
+              f'test-timeout:{arg_value}'
+          ),
+          '--test-arg',
+          (
+              'com.android.tradefed.testtype.InstrumentationTest:'
               f'test-timeout:{arg_value}'
           ),
       ],
@@ -1650,34 +1735,35 @@ class Target:
 class Test(ABC):
   """A test that can be run."""
 
-  _DEFAULT_HARNESS_TARGETS = frozenset(
+  _DEFAULT_HARNESS_TARGETS = tuple(
       [
           Target('atest-tradefed', Variant.HOST),
           Target('atest_script_help.sh', Variant.HOST),
           Target('atest_tradefed.sh', Variant.HOST),
           Target('tradefed', Variant.HOST),
+          Target('tradefed-contrib', Variant.HOST),
+          Target('loganalysis', Variant.HOST),
       ]
       + [Target(t, Variant.HOST) for t in constants.GTF_TARGETS]
   )
 
-  def query_build_targets(self, skip_test_build: bool = False) -> Set[Target]:
+  def query_build_targets(self, skip_test_build: bool = False) -> List[Target]:
     """Returns the list of build targets required to run this test."""
-    build_targets = set()
-    build_targets.update(self._get_harness_build_targets())
+    build_targets = list(self._get_harness_build_targets())
     if not skip_test_build:
-      build_targets.update(self._get_test_build_targets())
-    return build_targets
+      build_targets.extend(self._get_test_build_targets())
+    return list(dict.fromkeys(build_targets))
 
   @abstractmethod
-  def query_runtime_targets(self) -> Set[Target]:
+  def query_runtime_targets(self) -> List[Target]:
     """Returns the list of targets required during runtime."""
 
   @abstractmethod
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     """Returns the list of build targets of test and its dependencies."""
 
   @abstractmethod
-  def _get_harness_build_targets(self) -> Set[Target]:
+  def _get_harness_build_targets(self) -> List[Target]:
     """Returns the list of build targets of test harness and its dependencies."""
 
   @abstractmethod
@@ -1700,8 +1786,10 @@ class DeviceTest(Test):
     self._variant = variant
     self._mainline_modules = mainline_modules
 
-  def query_runtime_targets(self) -> Set[Target]:
-    return self.query_build_targets() | _get_host_required_deps(self._info)
+  def query_runtime_targets(self) -> List[Target]:
+    runtime_targets = list(self.query_build_targets())
+    runtime_targets.extend(_get_host_required_deps(self._info))
+    return list(dict.fromkeys(runtime_targets))
 
   def requires_device(self):
     return True
@@ -1715,25 +1803,23 @@ class DeviceTest(Test):
     # update mistakenly.
     return not self._info or not module_info.ModuleInfo.is_unit_test(self._info)
 
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     module_name = self._info[constants.MODULE_INFO_ID]
-    build_targets = set([Target(module_name, self._variant)])
-    build_targets.update(_get_libs_deps(self._info, self._variant))
-    build_targets.update(
+    build_targets = [Target(module_name, self._variant)]
+    build_targets.extend(_get_libs_deps(self._info, self._variant))
+    build_targets.extend(
         Target(m, Variant.NONE) for m in self._mainline_modules
     )
-    return build_targets
+    return list(dict.fromkeys(build_targets))
 
-  def _get_harness_build_targets(self):
-    build_targets = set(Test._DEFAULT_HARNESS_TARGETS)
-    build_targets.update(
-        set([
-            Target('adb', Variant.HOST),
-            Target('aapt', Variant.HOST),
-            Target('aapt2', Variant.HOST),
-            Target('compatibility-host-util', Variant.HOST),
-        ])
-    )
+  def _get_harness_build_targets(self) -> List[Target]:
+    build_targets = list(Test._DEFAULT_HARNESS_TARGETS)
+    build_targets.extend([
+        Target('adb', Variant.HOST),
+        Target('aapt', Variant.HOST),
+        Target('aapt2', Variant.HOST),
+        Target('compatibility-host-util', Variant.HOST),
+    ])
 
     # Auto-generated Java tests use a module template that uses the Dalvik
     # test runner and requires the implementation jars. See
@@ -1743,17 +1829,19 @@ class DeviceTest(Test):
     # TODO(b/284987354): Remove these targets once the build rule adds the
     # required deps.
     if _is_dalvik_test_module(self._info):
-      build_targets.add(Target('cts-dalvik-host-test-runner', Variant.HOST))
-      build_targets.add(Target('cts-dalvik-device-test-runner', Variant.DEVICE))
+      build_targets.append(Target('cts-dalvik-host-test-runner', Variant.HOST))
+      build_targets.append(
+          Target('cts-dalvik-device-test-runner', Variant.DEVICE)
+      )
 
     if 'vts' in self._info.get(constants.MODULE_COMPATIBILITY_SUITES, []):
       # Note that we do not include `compatibility-tradefed` which is
       # already included in the VTS harness.
-      build_targets.add(Target('vts-core-tradefed-harness', Variant.HOST))
+      build_targets.append(Target('vts-core-tradefed-harness', Variant.HOST))
     else:
-      build_targets.add(Target('compatibility-tradefed', Variant.HOST))
+      build_targets.append(Target('compatibility-tradefed', Variant.HOST))
 
-    return build_targets
+    return list(dict.fromkeys(build_targets))
 
 
 class DevicelessTest(Test):
@@ -1762,21 +1850,19 @@ class DevicelessTest(Test):
     self._info = info
     self._variant = variant
 
-  def _get_test_build_targets(self) -> Set[Target]:
+  def _get_test_build_targets(self) -> List[Target]:
     module_name = self._info[constants.MODULE_INFO_ID]
-    return set([Target(module_name, self._variant)])
+    return [Target(module_name, self._variant)]
 
-  def _get_harness_build_targets(self):
-    build_targets = set(Test._DEFAULT_HARNESS_TARGETS)
-    build_targets.update(
-        set([
-            # TODO(b/277116853): Remove the adb dependency for deviceless tests.
-            Target('adb', Variant.HOST),
-        ])
-    )
-    return build_targets
+  def _get_harness_build_targets(self) -> List[Target]:
+    build_targets = list(Test._DEFAULT_HARNESS_TARGETS)
+    build_targets.extend([
+        # TODO(b/277116853): Remove the adb dependency for deviceless tests.
+        Target('adb', Variant.HOST),
+    ])
+    return list(dict.fromkeys(build_targets))
 
-  def query_runtime_targets(self) -> Set[Target]:
+  def query_runtime_targets(self) -> List[Target]:
     return self.query_build_targets()
 
   def requires_device(self):
@@ -1786,31 +1872,30 @@ class DevicelessTest(Test):
     return False
 
 
-def _get_libs_deps(info: Dict[str, Any], variant: Variant) -> Set[Target]:
+def _get_libs_deps(info: Dict[str, Any], variant: Variant) -> List[Target]:
 
   # We only need the runtime dependencies with host variant since TradeFed
   # won't push any runtime dependencies to the test device and the runtime
   # dependencies with device variant should already exist on the test device.
   if variant != Variant.HOST:
-    return set()
+    return []
 
-  deps = set()
-  deps.update([Target(m, variant) for m in info.get(constants.MODULE_LIBS, [])])
+  deps = [Target(m, variant) for m in info.get(constants.MODULE_LIBS, [])]
 
-  return deps
+  return list(dict.fromkeys(deps))
 
 
-def _get_host_required_deps(info: Dict[str, Any]) -> Set[Target]:
+def _get_host_required_deps(info: Dict[str, Any]) -> List[Target]:
 
-  deps = set()
-  deps.update(
+  deps = [
       Target(m, Variant.HOST) for m in info.get(constants.MODULE_HOST_DEPS, [])
-  )
+  ]
 
-  return deps
+  return list(dict.fromkeys(deps))
 
 
 def _is_dalvik_test_module(info: Dict[str, Any]) -> bool:
-  return 'JAVA_LIBRARIES' in info.get(
-      constants.MODULE_CLASS, []
-  ) and True in info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
+  return 'JAVA_LIBRARIES' in info.get(constants.MODULE_CLASS, []) and any(
+      i in info.get(constants.MODULE_AUTO_TEST_CONFIG, [])
+      for i in (True, 'true')
+  )

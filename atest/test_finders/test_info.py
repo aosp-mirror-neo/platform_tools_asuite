@@ -18,6 +18,7 @@ from collections import namedtuple
 from typing import Set
 
 from atest import constants
+from atest import rollout_control
 
 TestFilterBase = namedtuple('TestFilter', ['class_name', 'methods'])
 MODULE_COMPATIBILITY_SUITES_RAVENWOOD_TESTS = 'ravenwood-tests'
@@ -40,6 +41,7 @@ class TestInfo:
       install_locations=None,
       test_finder='',
       compatibility_suites=None,
+      module_name=None,
   ):
     """Init for TestInfo.
 
@@ -56,9 +58,12 @@ class TestInfo:
         test_finder: String of test finder.
         compatibility_suites: A list of compatibility_suites. It's a snippet of
           compatibility_suites in module_info. e.g. ["device-tests",  "vts10"]
+        module_name: The name of the module that the test belongs to. If not
+          provided, it will be set to test_name.
     """
     self.test_name = test_name
     self.raw_test_name = test_name
+    self.module_name = module_name or test_name
     self.test_runner = test_runner
     self.data = data if data else {}
     self.suite = suite
@@ -78,8 +83,6 @@ class TestInfo:
     self.compatibility_suites = (
         compatibility_suites if compatibility_suites else []
     )
-    # True if test need to generate aggregate metrics result.
-    self.aggregate_metrics_result = False
     self.artifacts = set()
 
     self._build_targets = set(build_targets) if build_targets else set()
@@ -90,6 +93,7 @@ class TestInfo:
     return (
         f'test_name:{self.test_name} - '
         f'raw_test_name:{self.raw_test_name} - '
+        f'module_name:{self.module_name} - '
         f'test_runner:{self.test_runner} - '
         f'build_targets:{self._build_targets} - data:{self.data} - '
         f'suite:{self.suite} - module_class:{self.module_class} - '
@@ -97,7 +101,6 @@ class TestInfo:
         f'test_finder:{self.test_finder} - '
         f'compatibility_suites:{self.compatibility_suites} - '
         f'mainline_modules:{self._mainline_modules} - '
-        f'aggregate_metrics_result:{self.aggregate_metrics_result} - '
         f'robo_type:{self.robo_type} - '
         f'artifacts:{self.artifacts}'
     )
@@ -170,6 +173,28 @@ class TestInfo:
     if install_path == {constants.DEVICE_TEST}:
       return constants.DEVICE_TEST
     return constants.BOTH_TEST
+
+  def supports_minimal_build(self) -> bool:
+    """Check if the test supports minimal build.
+
+    Returns:
+        True if the test supports minimal build, False otherwise.
+    """
+    if self.test_finder in [
+        'CONFIG',
+        'PERF_JUNIT_CLASSES',
+        'INTEGRATION',
+        'INTEGRATION_FILE_PATH',
+    ]:
+      return False
+
+    if self.test_name in (
+        constants.REQUIRED_LTP_TEST_MODULES
+        + constants.REQUIRED_KSELFTEST_TEST_MODULES
+    ):
+      return False
+
+    return True
 
   def get_test_paths(self):
     """Get the relative path of test_info.

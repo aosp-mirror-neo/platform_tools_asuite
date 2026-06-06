@@ -7,7 +7,6 @@ use crate::{fingerprint, time};
 use anyhow::{anyhow, bail, Context, Result};
 use itertools::Itertools;
 use regex::Regex;
-use serde::__private::ToString;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -91,6 +90,11 @@ impl Device for RealDevice {
         )
     }
 
+    fn check_connectivity(&self) -> Result<()> {
+        self.run_raw_adb_command(&["get-state".to_string()])?;
+        Ok(())
+    }
+
     fn prep_after_flash(&self, profiler: &mut Profiler) -> Result<()> {
         progress::start(" * [1/2] Remounting device");
         let timeout = Duration::from_secs(60);
@@ -162,11 +166,10 @@ static PM_LIST_PACKAGE_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Filter package manager output to figure out if the apk is installed in /data.
 fn apks_from_pm_list_output(stdout: &str) -> HashSet<String> {
-    let package_match = stdout
+    stdout
         .lines()
         .filter_map(|line| PM_LIST_PACKAGE_MATCHER.captures(line).map(|x| x[1].to_string()))
-        .collect();
-    package_match
+        .collect()
 }
 
 impl RealDevice {
@@ -311,7 +314,7 @@ pub fn run_process_with_retry_until_timeout(
         info!("       {} {:?}", output.status, String::from_utf8(output.stderr).expect("stderr"));
         sleep(delay);
     }
-    bail!("Command failed to execute {}", cmd.to_string());
+    bail!("Command failed to execute {}", cmd);
 }
 
 pub fn update(
@@ -599,7 +602,7 @@ mod tests {
 
         let expected_str =
             "adb error, Exited with status code: 1  adb: unknown command improper_cmd\n";
-        assert_eq!(expected_str, format!("{:?}", result.unwrap_err()));
+        assert_eq!(expected_str, result.unwrap_err().to_string());
     }
 
     #[test]

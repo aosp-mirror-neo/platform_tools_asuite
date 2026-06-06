@@ -14,7 +14,7 @@
 
 # pylint: disable=import-outside-toplevel
 
-"""Result Reporter
+"""Result Reporter.
 
 The result reporter formats and prints test results.
 
@@ -104,58 +104,66 @@ WmTests:com.android.tradefed.targetprep.UnitTests: Passed: 0, Failed: 0
 (Completed With ERRORS)
 """
 
-from __future__ import print_function
-
-from collections import OrderedDict
-import logging
-import os
-import pathlib
-import re
+from collections import Counter
+from collections import defaultdict
+from dataclasses import dataclass
+from dataclasses import field
+from pathlib import Path
+import sys
 import zipfile
 
-from atest import atest_configs
 from atest import atest_enum
 from atest import atest_utils as au
 from atest import constants
-from atest.atest_enum import ExitCode
 from atest.crystalball import metric_printer
 from atest.metrics import metrics
+from atest.test_runners import atest_tf_test_runner
 from atest.test_runners import test_runner_base
 
 UNSUPPORTED_FLAG = 'UNSUPPORTED_RUNNER'
 FAILURE_FLAG = 'RUNNER_FAILURE'
-ITER_SUMMARY = {}
-ITER_COUNTS = {}
+ITER_SUMMARY = defaultdict(list)
+ITER_COUNTS = defaultdict(Counter)
 
 
+@dataclass
 class RunStat:
   """Class for storing stats of a test run."""
 
-  def __init__(
-      self, passed=0, failed=0, ignored=0, run_errors=False, assumption_failed=0
-  ):
-    """Initialize a new instance of RunStat class.
+  passed: int = 0
+  failed: int = 0
+  ignored: int = 0
+  run_errors: bool = False
+  assumption_failed: int = 0
+  perf_info: metric_printer.PerfInfo = field(
+      default_factory=metric_printer.PerfInfo
+  )
+  # TODO: b/109822985 - Track group and run estimated totals for updating
+  # summary line
+
+  def update(self, status):
+    """Update stats based on the test status.
 
     Args:
-        passed: Count of passing tests.
-        failed: Count of failed tests.
-        ignored: Count of ignored tests.
-        assumption_failed: Count of assumption failure tests.
-        run_errors: A boolean if there were run errors
+        status: A string of the test status.
     """
-    # TODO(b/109822985): Track group and run estimated totals for updating
-    # summary line
-    self.passed = passed
-    self.failed = failed
-    self.ignored = ignored
-    self.assumption_failed = assumption_failed
-    self.perf_info = metric_printer.PerfInfo()
-    # Run errors are not for particular tests, they are runner errors.
-    self.run_errors = run_errors
+    if status == test_runner_base.ERROR_STATUS:
+      self.run_errors = True
+      return
+
+    status_map = {
+        test_runner_base.PASSED_STATUS: 'passed',
+        test_runner_base.IGNORED_STATUS: 'ignored',
+        test_runner_base.ASSUMPTION_FAILED: 'assumption_failed',
+        test_runner_base.FAILED_STATUS: 'failed',
+    }
+    if status in status_map:
+      attr = status_map[status]
+      setattr(self, attr, getattr(self, attr) + 1)
 
   @property
   def total(self):
-    """Getter for total tests actually ran. Accessed via self.total"""
+    """Getter for total tests actually ran. Accessed via self.total."""
     return self.passed + self.failed
 
 
@@ -184,7 +192,7 @@ class ResultReporter:
                     This include pass/fail counts across ALL test runners.
 
   - self.runners:  Is of the form: {RunnerName: {GroupName: RunStat Instance}}
-                   Where {} is an ordered dict.
+                   Where {} is a dict.
 
                    The stats instance contains stats for each test group.
                    If the runner doesn't support groups, then the group
@@ -200,6 +208,14 @@ class ResultReporter:
             'VtsTradefedTestRunner': {'Module1': RunStat(passed:4, failed:0)}}
   """
 
+  STATUS_COLORS = {
+      test_runner_base.PASSED_STATUS: constants.GREEN,
+      test_runner_base.IGNORED_STATUS: constants.MAGENTA,
+      test_runner_base.ASSUMPTION_FAILED: constants.MAGENTA,
+  }
+
+  is_background_upload = False
+
   def __init__(
       self,
       silent=False,
@@ -214,9 +230,16 @@ class ResultReporter:
 
     Args:
         silent: A boolean of silence or not.
+        collect_only: A boolean of collect tests only or not.
+        wait_for_debugger: A boolean of wait for debugger or not.
+        args: An argparse.Namespace class instance holding parsed args.
+        test_infos: A list of TestInfo instances.
+        class_level_report: A boolean of class level report or not.
+        runner_errors_as_warnings: A boolean of treating runner errors as
+          warnings or not.
     """
     self.run_stats = RunStat()
-    self.runners = OrderedDict()
+    self.runners = {}
     self.failed_tests = []
     self.all_test_results = []
     self.pre_test = None
@@ -229,8 +252,14 @@ class ResultReporter:
     self.test_result_link = None
     self.device_count = 0
     self.wait_for_debugger = wait_for_debugger
+    self._print_all_using_stderr = au.is_agentic_invocation()
     self._args = args
     self._test_infos = test_infos or []
+
+  @property
+  def out(self):
+    """Returns the output stream based on silent flag."""
+    return sys.stderr if self._print_all_using_stderr else sys.stdout
 
   def get_test_results_by_runner(self, runner_name):
     return [t for t in self.all_test_results if t.runner_name == runner_name]
@@ -241,15 +270,14 @@ class ResultReporter:
     Args:
         test: A TestResult namedtuple.
     """
-    if test.runner_name not in self.runners:
-      self.runners[test.runner_name] = OrderedDict()
-    assert self.runners[test.runner_name] != FAILURE_FLAG
+    runner_groups = self.runners.setdefault(test.runner_name, {})
+    assert runner_groups != FAILURE_FLAG
     self.all_test_results.append(test)
     group_name = self._get_group_name(test)
-    if group_name not in self.runners[test.runner_name]:
-      self.runners[test.runner_name][group_name] = RunStat()
+    if group_name not in runner_groups:
+      runner_groups[group_name] = RunStat()
       self._print_group_title(test)
-    self._update_stats(test, self.runners[test.runner_name][group_name])
+    self._update_stats(test, runner_groups[group_name])
     self._print_result(test)
 
   def runner_failure(self, runner_name, failure_msg):
@@ -264,12 +292,13 @@ class ResultReporter:
     """
     self.runners[runner_name] = FAILURE_FLAG
 
-    print('\n', runner_name, '\n', '-' * len(runner_name), sep='')
+    self._print_header(runner_name)
     print(
         au.mark_red(
-            'Runner encountered a critical failure. Skipping.\nFAILURE: %s'
-            % failure_msg
-        )
+            'Runner encountered a critical failure. Skipping.\nFAILURE:'
+            f' {failure_msg}'
+        ),
+        file=self.out,
     )
 
   def register_unsupported_runner(self, runner_name):
@@ -290,10 +319,11 @@ class ResultReporter:
     """
     assert runner_name not in self.runners
     self.runners[runner_name] = UNSUPPORTED_FLAG
-    print('\n', runner_name, '\n', '-' * len(runner_name), sep='')
+    self._print_header(runner_name)
     print(
         'This runner does not support normal results formatting. Below '
-        'is the raw output of the test runner.\n\nRAW OUTPUT:'
+        'is the raw output of the test runner.\n\nRAW OUTPUT:',
+        file=self.out,
     )
 
   def print_starting_text(self):
@@ -303,46 +333,92 @@ class ResultReporter:
           au.mark_red(
               '\nDebugging Tests [you may need to attach a debugger for the'
               ' process to continue...]'
-          )
+          ),
+          file=self.out,
       )
     else:
-      print(au.mark_cyan('\nRunning Tests...'))
+      print(au.mark_cyan('\nRunning Tests...'), file=self.out)
 
   def set_current_iteration_summary(self, iteration_num: int) -> None:
     """Add the given iteration's current summary to the list of its existing summaries."""
     run_summary = []
     for runner_name, groups in self.runners.items():
+      if groups == UNSUPPORTED_FLAG or groups == FAILURE_FLAG:
+        continue
       for group_name, stats in groups.items():
-        name = group_name if group_name else runner_name
-        test_run_name = (
-            self.all_test_results[-1].test_run_name
-            # If `name` contains all information in `test_run_name`, do not
-            # attach the test run name.
-            if self.all_test_results[-1].test_run_name not in name
-            else None
-        )
+        name = group_name or runner_name
+        # If `name` contains all information in `test_run_name`, do not
+        # attach the test run name.
+        if self.all_test_results[-1].test_run_name not in name:
+          test_run_name = self.all_test_results[-1].test_run_name
+        else:
+          test_run_name = None
         summary = self.process_summary(name, stats, test_run_name=test_run_name)
         run_summary.append(summary)
-    summary_list = ITER_SUMMARY.get(iteration_num, [])
-    summary_list.extend(run_summary)
-    ITER_SUMMARY[iteration_num] = summary_list
+    ITER_SUMMARY[iteration_num].extend(run_summary)
 
-  def get_iterations_summary(self) -> None:
+  def get_iterations_summary(self) -> str:
     """Print the combined summary of all the iterations."""
-    total_summary = ''
-    for key, value in ITER_COUNTS.items():
-      total_summary += '%s: %s: %s, %s: %s, %s: %s, %s: %s\n' % (
-          key,
-          'Passed',
-          value.get('passed', 0),
-          'Failed',
-          value.get('failed', 0),
-          'Ignored',
-          value.get('ignored', 0),
-          'Assumption_failed',
-          value.get('assumption_failed', 0),
+    total_summary = '\n'.join(
+        f'{key}: Passed: {value["passed"]}, Failed:'
+        f' {value["failed"]}, Ignored: {value["ignored"]},'
+        f' Assumption_failed: {value["assumption_failed"]}'
+        for key, value in ITER_COUNTS.items()
+    )
+    return f"{au.delimiter('-', 7)}\nITERATIONS RESULT\n{total_summary}\n"
+
+  def _print_iteration_summaries(self):
+    """Print summaries for iterations if any."""
+    multi_iterations = len(ITER_SUMMARY) > 1
+    for iter_num, summary_list in ITER_SUMMARY.items():
+      if multi_iterations:
+        print(au.mark_blue(f'ITERATION {int(iter_num) + 1}'), file=self.out)
+      for summary in summary_list:
+        print(summary, file=self.out)
+    if multi_iterations:
+      print(self.get_iterations_summary(), file=self.out)
+
+  def _process_runner_stats(self, runner_name, groups):
+    """Process the stats for a single runner.
+
+    Args:
+        runner_name: A string of the runner name.
+        groups: A dictionary of groups or a flag string.
+
+    Returns:
+        A tuple of (tests_ret, failed_sum_inc, run_error_count_inc).
+    """
+    if groups == UNSUPPORTED_FLAG:
+      print(
+          f'Pretty output does not support {runner_name}. '
+          'See raw output above.',
+          file=self.out,
       )
-    return f"{au.delimiter('-', 7)}\nITERATIONS RESULT\n{total_summary}"
+      return atest_enum.ExitCode.SUCCESS, 0, 0
+
+    if groups == FAILURE_FLAG:
+      print(f'{runner_name} Crashed. No results to report.', file=self.out)
+      return atest_enum.ExitCode.TEST_FAILURE, 1, 0
+
+    tests_ret = atest_enum.ExitCode.SUCCESS
+    failed_sum_inc = 0
+    run_error_count_inc = 0
+
+    for group_name, stats in groups.items():
+      name = group_name or runner_name
+      summary = self.process_summary(name, stats)
+      if stats.failed > 0:
+        tests_ret = atest_enum.ExitCode.TEST_FAILURE
+      if stats.run_errors:
+        run_error_count_inc += 1
+        if not self.runner_errors_as_warnings:
+          tests_ret = atest_enum.ExitCode.TEST_FAILURE
+          if not stats.failed:
+            failed_sum_inc += 1
+      if not ITER_SUMMARY:
+        print(summary, file=self.out)
+
+    return tests_ret, failed_sum_inc, run_error_count_inc
 
   # pylint: disable=too-many-branches
   def print_summary(self):
@@ -353,53 +429,31 @@ class ResultReporter:
     """
     if self.collect_only:
       return self.print_collect_tests()
-    tests_ret = ExitCode.SUCCESS
+    tests_ret = atest_enum.ExitCode.SUCCESS
     if not self.runners:
       return tests_ret
     if not self.device_count:
       device_detail = ''
-    elif self.device_count == 1:
-      device_detail = '(Test executed with 1 device.)'
     else:
-      device_detail = f'(Test executed with {self.device_count} devices.)'
-    print('\n{}'.format(au.mark_cyan(f'Summary {device_detail}')))
-    print(au.delimiter('-', 7))
+      device_detail = (
+          f'(Test executed with {self.device_count} '
+          f'device{"s" if self.device_count > 1 else ""}.)'
+      )
+    print(f'{au.mark_cyan(f"Summary {device_detail}")}\n', file=self.out)
+    print(au.delimiter('-', 7), file=self.out)
 
-    multi_iterations = len(ITER_SUMMARY) > 1
-    for iter_num, summary_list in ITER_SUMMARY.items():
-      if multi_iterations:
-        print(au.mark_blue('ITERATION %s' % (int(iter_num) + 1)))
-      for summary in summary_list:
-        print(summary)
-    if multi_iterations:
-      print(self.get_iterations_summary())
+    self._print_iteration_summaries()
 
     failed_sum = len(self.failed_tests)
     run_error_count = 0
     for runner_name, groups in self.runners.items():
-      if groups == UNSUPPORTED_FLAG:
-        print(
-            f'Pretty output does not support {runner_name}. '
-            r'See raw output above.'
-        )
-        continue
-      if groups == FAILURE_FLAG:
-        tests_ret = ExitCode.TEST_FAILURE
-        print(runner_name, 'Crashed. No results to report.')
-        failed_sum += 1
-        continue
-      for group_name, stats in groups.items():
-        name = group_name if group_name else runner_name
-        summary = self.process_summary(name, stats)
-        if stats.failed > 0:
-          tests_ret = ExitCode.TEST_FAILURE
-        if stats.run_errors:
-          run_error_count += 1
-          if not self.runner_errors_as_warnings:
-            tests_ret = ExitCode.TEST_FAILURE
-            failed_sum += 1 if not stats.failed else 0
-        if not ITER_SUMMARY:
-          print(summary)
+      ret, failed_inc, error_inc = self._process_runner_stats(
+          runner_name, groups
+      )
+      if ret != atest_enum.ExitCode.SUCCESS:
+        tests_ret = ret
+      failed_sum += failed_inc
+      run_error_count += error_inc
 
     if run_error_count > 0:
       metrics.LocalDetectEvent(
@@ -408,34 +462,34 @@ class ResultReporter:
       )
 
     self.run_stats.perf_info.print_perf_info()
-    print()
-    if not UNSUPPORTED_FLAG in self.runners.values():
-      if tests_ret == ExitCode.SUCCESS:
+    print(file=self.out)
+    if UNSUPPORTED_FLAG not in self.runners.values():
+      if tests_ret == atest_enum.ExitCode.SUCCESS:
         if run_error_count > 0:
           print(
               au.mark_yellow(
                   'All tests passed (With some incomplete tests ignored).'
-              )
+              ),
+              file=self.out,
           )
         else:
-          print(au.mark_green('All tests passed!'))
+          print(au.mark_green('All tests passed!'), file=self.out)
       else:
-        message = '%d %s failed' % (
-            failed_sum,
-            'tests' if failed_sum > 1 else 'test',
-        )
-        print(au.mark_red(message))
-        print('-' * len(message))
+        message = f'{failed_sum} {"tests" if failed_sum > 1 else "test"} failed'
+        print(au.mark_red(message), file=self.out)
+        print('-' * len(message), file=self.out)
         self.print_failed_tests()
 
     metric_printer.PerfInfo.print_perf_test_metrics(
         self._test_infos, self.log_path, self._args
     )
-    # TODO(b/174535786) Error handling while uploading test results has
+    # TODO: b/174535786 - Error handling while uploading test results has
     # unexpected exceptions.
-    # TODO (b/174627499) Saving this information in atest history.
     if self.test_result_link:
-      print('Test Result uploaded to %s' % au.mark_green(self.test_result_link))
+      print(
+          f'Test Result uploaded to {au.mark_green(self.test_result_link)}',
+          file=self.out,
+      )
     return tests_ret
 
   def print_collect_tests(self):
@@ -444,22 +498,85 @@ class ResultReporter:
     Returns:
         0 if all tests collection done.
     """
-    tests_ret = ExitCode.SUCCESS
     if not self.runners:
-      return tests_ret
-    print(f'\n{au.mark_cyan("Summary: "+ constants.COLLECT_TESTS_ONLY)}')
-    print(au.delimiter('-', 26))
+      return atest_enum.ExitCode.SUCCESS
+    print(
+        f'\n{au.mark_cyan("Summary: "+ constants.COLLECT_TESTS_ONLY)}',
+        file=self.out,
+    )
+    print(au.delimiter('-', 26), file=self.out)
     for runner_name, groups in self.runners.items():
+      if groups == UNSUPPORTED_FLAG or groups == FAILURE_FLAG:
+        continue
       for group_name, _ in groups.items():
-        name = group_name if group_name else runner_name
-        print(name)
-    return ExitCode.SUCCESS
+        name = group_name or runner_name
+        print(name, file=self.out)
+    return atest_enum.ExitCode.SUCCESS
 
   def print_failed_tests(self):
-    """Print the failed tests if existed."""
+    """Print the failed tests if any."""
     if self.failed_tests:
-      for test_name in self.failed_tests:
-        print(test_name)
+      print('\n'.join(map(str, self.failed_tests)))
+
+  def _get_tf_host_log_content(self, name):
+    """Get the content of the Tradefed host log if applicable.
+
+    Args:
+        name: A string of test name.
+
+    Returns:
+        A string of the host log content.
+    """
+    if name != atest_tf_test_runner.AtestTradefedTestRunner.NAME:
+      return ''
+
+    if not self.log_path:
+      return ''
+
+    find_logs = au.find_files(self.log_path, file_name=constants.TF_HOST_LOG)
+    if not find_logs:
+      return ''
+
+    host_log_content = [au.mark_red('\n\nTradefederation host log:\n')]
+    for tf_log in find_logs:
+      if zipfile.is_zipfile(tf_log):
+        host_log_content.append(au.extract_zip_text(tf_log))
+      else:
+        host_log_content.append(Path(tf_log).read_text(encoding='utf-8'))
+    return ''.join(host_log_content)
+
+  def _update_iter_counts(self, name, stats):
+    """Update the iteration counts with the stats of the current test run.
+
+    Args:
+        name: A string of the test name.
+        stats: A RunStat instance.
+    """
+    for key in ['passed', 'failed', 'ignored', 'assumption_failed']:
+      ITER_COUNTS[name][key] += getattr(stats, key)
+
+  def _print_module_logs(self, name):
+    """Print the content for the standard error file for a single module.
+
+    Args:
+        name: A string of test name.
+    """
+    if not name or not self.log_path:
+      return
+
+    parts = str(name).split()
+    if len(parts) > 1:
+      log_name = parts[1] + '-stderr_*.txt'
+      module_logs = au.find_files(self.log_path, file_name=log_name)
+      for log_file in module_logs:
+        log_path = Path(log_file)
+        print(
+            f'  {au.mark_magenta(f"Logs in {log_path.name}:")}',
+            file=self.out,
+        )
+        with log_path.open('r', encoding='utf-8') as f:
+          for line in f:
+            print(f'  {line}', end='', file=self.out)
 
   def process_summary(self, name, stats, test_run_name=None):
     """Process the summary line.
@@ -497,60 +614,20 @@ class ResultReporter:
         )
       else:
         error_label = au.mark_red('(Completed With ERRORS)')
-      # Only extract host_log_content if test name is tradefed
-      # Import here to prevent circular-import error.
-      from atest.test_runners import atest_tf_test_runner
+      host_log_content = self._get_tf_host_log_content(name)
 
-      if name == atest_tf_test_runner.AtestTradefedTestRunner.NAME:
-        find_logs = au.find_files(
-            self.log_path, file_name=constants.TF_HOST_LOG
-        )
-        if find_logs:
-          host_log_content = au.mark_red('\n\nTradefederation host log:\n')
-        for tf_log in find_logs:
-          if zipfile.is_zipfile(tf_log):
-            host_log_content = host_log_content + au.extract_zip_text(tf_log)
-          else:
-            with open(tf_log, 'r', encoding='utf-8') as f:
-              for line in f.readlines():
-                host_log_content = host_log_content + line
-
-      # Print the content for the standard error file for a single module.
-      if name and self.log_path and len(str(name).split()) > 1:
-        log_name = str(name).split()[1] + '-stderr_*.txt'
-        module_logs = au.find_files(self.log_path, file_name=log_name)
-        for log_file in module_logs:
-          print(
-              ' ' * 2
-              + au.mark_magenta(f'Logs in {os.path.basename(log_file)}:')
-          )
-          with open(log_file, 'r', encoding='utf-8') as f:
-            for line in f.readlines():
-              print(' ' * 2 + str(line), end='')
+      self._print_module_logs(name)
     elif stats.failed == 0:
       passed_label = au.mark_green(passed_label)
-    temp = ITER_COUNTS.get(name, {})
-    temp['passed'] = temp.get('passed', 0) + stats.passed
-    temp['failed'] = temp.get('failed', 0) + stats.failed
-    temp['ignored'] = temp.get('ignored', 0) + stats.ignored
-    temp['assumption_failed'] = (
-        temp.get('assumption_failed', 0) + stats.assumption_failed
-    )
-    ITER_COUNTS[name] = temp
+    self._update_iter_counts(name, stats)
 
     summary_name = f'{name}:{test_run_name}' if test_run_name else name
-    summary = '%s: %s: %s, %s: %s, %s: %s, %s: %s %s %s' % (
-        summary_name,
-        passed_label,
-        stats.passed,
-        failed_label,
-        stats.failed,
-        ignored_label,
-        stats.ignored,
-        assumption_failed_label,
-        stats.assumption_failed,
-        error_label,
-        host_log_content,
+    summary = (
+        f'{summary_name}: {passed_label}: {stats.passed}, '
+        f'{failed_label}: {stats.failed}, '
+        f'{ignored_label}: {stats.ignored}, '
+        f'{assumption_failed_label}: {stats.assumption_failed} '
+        f'{error_label} {host_log_content}'
     )
     return summary
 
@@ -561,25 +638,24 @@ class ResultReporter:
         test: a TestResult namedtuple.
         group: a RunStat instance for a test group.
     """
-    # TODO(109822985): Track group and run estimated totals for updating
+    # TODO: b/109822985 - Track group and run estimated totals for updating
     # summary line
-    if test.status == test_runner_base.PASSED_STATUS:
-      self.run_stats.passed += 1
-      group.passed += 1
-    elif test.status == test_runner_base.IGNORED_STATUS:
-      self.run_stats.ignored += 1
-      group.ignored += 1
-    elif test.status == test_runner_base.ASSUMPTION_FAILED:
-      self.run_stats.assumption_failed += 1
-      group.assumption_failed += 1
-    elif test.status == test_runner_base.FAILED_STATUS:
-      self.run_stats.failed += 1
+    self.run_stats.update(test.status)
+    group.update(test.status)
+
+    if test.status == test_runner_base.FAILED_STATUS:
       self.failed_tests.append(test.test_name)
-      group.failed += 1
-    elif test.status == test_runner_base.ERROR_STATUS:
-      self.run_stats.run_errors = True
-      group.run_errors = True
+
     self.run_stats.perf_info.update_perf_info(test)
+
+  def _print_header(self, heading):
+    """Print a header with a delimiter line.
+
+    Args:
+        heading: A string to print as the header.
+    """
+    print(f'\n{heading}', file=self.out)
+    print(au.delimiter('-', len(heading)), file=self.out)
 
   def _print_group_title(self, test):
     """Print the title line for a test group.
@@ -593,8 +669,20 @@ class ResultReporter:
     if self.silent:
       return
     title = self._get_group_name(test) or test.runner_name
-    underline = '-' * (len(title))
-    print('\n%s\n%s' % (title, underline))
+    self._print_header(title)
+
+  def _print_run_header_if_needed(self, test):
+    """Print the test run header if the test run has changed.
+
+    Args:
+        test: A TestResult namedtuple.
+    """
+    if not self.pre_test or (test.test_run_name != self.pre_test.test_run_name):
+      print(
+          f'{au.mark_blue(test.test_run_name)} ({test.group_total} '
+          f'{"Test" if test.group_total == 1 else "Tests"})',
+          file=self.out,
+      )
 
   # pylint: disable=too-many-branches
   def _print_result(self, test):
@@ -608,59 +696,36 @@ class ResultReporter:
     """
     if self.silent:
       return
-    if not self.pre_test or (test.test_run_name != self.pre_test.test_run_name):
-      print(
-          '%s (%s %s)'
-          % (
-              au.mark_blue(test.test_run_name),
-              test.group_total,
-              'Test' if test.group_total == 1 else 'Tests',
-          )
-      )
+    self._print_run_header_if_needed(test)
     if test.status == test_runner_base.ERROR_STATUS:
-      print('RUNNER ERROR: %s\n' % test.details)
+      print(f'RUNNER ERROR: {test.details}\n', file=self.out)
       self.pre_test = test
       return
     if test.test_name:
-      color = ''
-      if test.status == test_runner_base.PASSED_STATUS:
-        # Example of output:
-        # [78/92] test_name: PASSED (92ms)
-        color = constants.GREEN
-      elif test.status in (
-          test_runner_base.IGNORED_STATUS,
-          test_runner_base.ASSUMPTION_FAILED,
-      ):
-        # Example: [33/92] test_name: IGNORED (12ms)
-        # Example: [33/92] test_name: ASSUMPTION_FAILED (12ms)
-        color = constants.MAGENTA
-      else:
-        # Example: [26/92] test_name: FAILED (32ms)
-        color = constants.RED
-      print(
-          '[{}/{}] {}'.format(
-              test.test_count, test.group_total, test.test_name
-          ),
-          end='',
+      color = self.STATUS_COLORS.get(test.status, constants.RED)
+      test_name_part = (
+          f'[{test.test_count}/{test.group_total}] {test.test_name}'
       )
       if self.collect_only:
-        print()
+        print(test_name_part, file=self.out)
       else:
-        print(': {} {}'.format(au.colorize(test.status, color), test.test_time))
+        print(
+            f'{test_name_part}:'
+            f' {au.colorize(test.status, color)} {test.test_time}',
+            file=self.out,
+        )
       if test.status == test_runner_base.PASSED_STATUS:
         metric_printer.PerfInfo.print_banchmark_result(test)
       if test.status == test_runner_base.FAILED_STATUS:
-        print(f'\nSTACKTRACE:\n{test.details}')
+        print(f'\nSTACKTRACE:\n{test.details}', file=self.out)
     self.pre_test = test
 
   def _get_group_name(self, test):
     """Given a single test result, get its group name to use in the reporter."""
     if not self.class_level_report:
       return test.group_name
-    module_name = test.group_name if test.group_name else ''
-    test_class, test_method = (
-        test.test_name.split('#') if test.test_name else ['', '']
-    )
+    module_name = test.group_name or ''
+    test_class = (test.test_name or '').split('#')[0]
     if not test_class:
       return module_name
     return f'{module_name}:{test_class}'

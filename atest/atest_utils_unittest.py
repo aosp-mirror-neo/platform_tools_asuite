@@ -54,8 +54,8 @@ TEST_INFO_A = test_info.TestInfo(
     TEST_SUITE_A,
     TEST_MODULE_CLASS_A,
     TEST_INSTALL_LOC_A,
+    test_finder=TEST_FINDER_A,
 )
-TEST_INFO_A.test_finder = TEST_FINDER_A
 TEST_ZIP_DATA_DIR = 'zip_files'
 TEST_SINGLE_ZIP_NAME = 'single_file.zip'
 TEST_MULTI_ZIP_NAME = 'multi_file.zip'
@@ -63,12 +63,25 @@ TEST_MULTI_ZIP_NAME = 'multi_file.zip'
 REPO_INFO_OUTPUT = """Manifest branch: test_branch
 Manifest merge branch: refs/heads/test_branch
 Manifest groups: all,-notdefault
-----------------------------
-"""
+----------------------------"""
+
+
+MOCK_TERMINAL_SIZE_WIDTH_5 = (5, -1)
 
 
 class StreamIoOutputTest(unittest.TestCase):
   """Class that tests the _stream_io_output function."""
+
+  def setUp(self):
+    self.patcher = mock.patch.object(
+        atest_utils,
+        'get_terminal_size',
+        return_value=MOCK_TERMINAL_SIZE_WIDTH_5,
+    )
+    self.patcher.start()
+
+  def tearDown(self):
+    self.patcher.stop()
 
   def test_stream_io_output_no_max_lines_no_clear_line_code(self):
     """Test when max_lines is None, no clear line code is written to the stream."""
@@ -85,8 +98,7 @@ class StreamIoOutputTest(unittest.TestCase):
         atest_utils._BASH_CLEAR_PREVIOUS_LINE_CODE, io_output.getvalue()
     )
 
-  @mock.patch.object(atest_utils, 'get_terminal_size', return_value=(5, -1))
-  def test_stream_io_output_wrap_long_lines(self, _):
+  def test_stream_io_output_wrap_long_lines(self):
     """Test when max_lines is set, long lines will be wrapped."""
     io_input = StringIO()
     io_input.write(f'1' * 10)
@@ -99,8 +111,7 @@ class StreamIoOutputTest(unittest.TestCase):
 
     self.assertIn('11111\n11111', io_output.getvalue())
 
-  @mock.patch.object(atest_utils, 'get_terminal_size', return_value=(5, -1))
-  def test_stream_io_output_clear_lines_over_max_lines(self, _):
+  def test_stream_io_output_clear_lines_over_max_lines(self):
     """Test when line exceeds max_lines, the previous lines are cleared."""
     io_input = StringIO()
     io_input.write('1\n2\n3\n')
@@ -120,8 +131,7 @@ class StreamIoOutputTest(unittest.TestCase):
         io_output.getvalue(),
     )
 
-  @mock.patch.object(atest_utils, 'get_terminal_size', return_value=(5, -1))
-  def test_stream_io_output_no_clear_lines_under_max_lines(self, _):
+  def test_stream_io_output_no_clear_lines_under_max_lines(self):
     """Test when line is under max_lines, the previous lines are not cleared."""
     io_input = StringIO()
     io_input.write('1\n2\n3\n')
@@ -137,8 +147,7 @@ class StreamIoOutputTest(unittest.TestCase):
         io_output.getvalue(),
     )
 
-  @mock.patch.object(atest_utils, 'get_terminal_size', return_value=(5, -1))
-  def test_stream_io_output_no_lines_written_no_lines_cleared(self, _):
+  def test_stream_io_output_no_lines_written_no_lines_cleared(self):
     """Test when nothing is written, no lines are cleared."""
     io_input = StringIO()
     io_output = StringIO()
@@ -152,8 +161,7 @@ class StreamIoOutputTest(unittest.TestCase):
         io_output.getvalue(),
     )
 
-  @mock.patch.object(atest_utils, 'get_terminal_size', return_value=(5, -1))
-  def test_stream_io_output_replace_tab_with_spaces(self, _):
+  def test_stream_io_output_replace_tab_with_spaces(self):
     """Test when line exceeds max_lines, the previous lines are cleared."""
     io_input = StringIO()
     io_input.write('1\t2')
@@ -352,6 +360,23 @@ class AtestUtilsUnittests(unittest.TestCase):
     want_list = []
     self.assertEqual(want_list, atest_utils._capture_fail_section(test_list))
 
+  @mock.patch('gzip.open')
+  @mock.patch('atest.atest_utils.get_build_out_dir')
+  def test_detect_unknown_targets(self, mock_get_build_out_dir, mock_gzip_open):
+    """Test detect_unknown_targets."""
+    mock_path = mock.Mock()
+    mock_path.is_file.return_value = True
+    mock_get_build_out_dir.return_value = mock_path
+
+    mock_gzip_open.return_value.__enter__.return_value = StringIO(
+        "ninja: error: unknown target 'target1'\n"
+        "ninja: error: unknown target 'target2'\n"
+    )
+
+    targets = atest_utils.detect_unknown_targets()
+
+    self.assertEqual(targets, {'target1', 'target2'})
+
   def test_is_test_mapping_host_unit_test_only_specified(self):
     """Test method is_test_mapping."""
     host_unit_test_arg = '--host-unit-test-only'
@@ -359,7 +384,7 @@ class AtestUtilsUnittests(unittest.TestCase):
 
     self.assertFalse(
         atest_utils.is_test_mapping(args),
-        'Option %s indicates NOT a test_mapping!' % host_unit_test_arg,
+        'Option --host-unit-test-only indicates NOT a test_mapping!',
     )
 
   def test_is_test_mapping_smart_test_selection_specified(self):
@@ -371,7 +396,7 @@ class AtestUtilsUnittests(unittest.TestCase):
 
     self.assertFalse(
         atest_utils.is_test_mapping(args),
-        'Option %s indicates NOT a test_mapping!' % smart_test_selection_arg,
+        f'Option {smart_test_selection_arg} indicates NOT a test_mapping!',
     )
 
   def test_is_test_mapping_test_mapping_args(self):
@@ -382,7 +407,7 @@ class AtestUtilsUnittests(unittest.TestCase):
       args = arg_parser.create_atest_arg_parser().parse_args([argument])
       self.assertTrue(
           atest_utils.is_test_mapping(args),
-          'Option %s indicates a test_mapping!' % argument,
+          f'Option {argument} indicates a test_mapping!',
       )
 
   def test_is_test_mapping_implicit_test_mapping(self):
@@ -392,7 +417,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     )
     self.assertTrue(
         atest_utils.is_test_mapping(args),
-        'Option %s indicates a test_mapping!' % args,
+        f'Option {args} indicates a test_mapping!',
     )
 
   def test_is_test_mapping_with_testname(self):
@@ -402,7 +427,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     args = arg_parser.create_atest_arg_parser().parse_args(irrelevant_args)
     self.assertFalse(
         atest_utils.is_test_mapping(args),
-        'Option %s indicates a test_mapping!' % args,
+        f'Option {args} indicates a test_mapping!',
     )
 
   def test_is_test_mapping_false(self):
@@ -416,9 +441,8 @@ class AtestUtilsUnittests(unittest.TestCase):
   def test_has_colors(self):
     """Test method _has_colors."""
     # stream is file I/O
-    stream = open('/tmp/test_has_colors.txt', 'wb')
-    self.assertFalse(atest_utils._has_colors(stream))
-    stream.close()
+    with open('/tmp/test_has_colors.txt', 'wb') as stream:
+      self.assertFalse(atest_utils._has_colors(stream))
 
     # stream is not a tty(terminal).
     stream = mock.Mock()
@@ -430,7 +454,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     stream.isatty.return_value = True
     self.assertTrue(atest_utils._has_colors(stream))
 
-  @mock.patch('atest.atest_utils._has_colors')
+  @mock.patch('atest.atest_utils._has_colors', autospec=True)
   def test_colorize(self, mock_has_colors):
     """Test method colorize."""
     original_str = 'test string'
@@ -448,17 +472,17 @@ class AtestUtilsUnittests(unittest.TestCase):
     converted_str = atest_utils.colorize(
         original_str, green_no, bp_color=constants.RED
     )
-    green_highlight_string = '\x1b[1;32;41m%s\x1b[0m' % original_str
+    green_highlight_string = f'\x1b[1;32;41m{original_str}\x1b[0m'
     self.assertEqual(green_highlight_string, converted_str)
 
     # Green text, no background.
     mock_has_colors.return_value = True
     converted_str = atest_utils.colorize(original_str, green_no)
-    green_no_highlight_string = '\x1b[1;32m%s\x1b[0m' % original_str
+    green_no_highlight_string = f'\x1b[1;32m{original_str}\x1b[0m'
     self.assertEqual(green_no_highlight_string, converted_str)
 
-  @mock.patch('atest.atest_utils.colorful_print')
-  @mock.patch('logging.error')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
+  @mock.patch('logging.error', autospec=True)
   def test_print_and_log_error_no_format_prints_and_logs(
       self, mocked_print, locked_error_logging
   ):
@@ -467,31 +491,31 @@ class AtestUtilsUnittests(unittest.TestCase):
     mocked_print.assert_called_once()
     locked_error_logging.assert_called_once()
 
-  @mock.patch('atest.atest_utils.colorful_print')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
   def test_print_and_log_error_single_non_string_prints(self, mocked_print):
     atest_utils.print_and_log_error(123)
 
     mocked_print.assert_called_once()
 
-  @mock.patch('atest.atest_utils.colorful_print')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
   def test_print_and_log_error_with_format_prints(self, mocked_print):
     atest_utils.print_and_log_error('1+1=%s', 2)
 
     mocked_print.assert_called_once()
 
-  @mock.patch('atest.atest_utils.colorful_print')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
   def test_print_and_log_error_bad_value_no_throw_no_print(self, mocked_print):
     atest_utils.print_and_log_error('bad format %', 'format arg')
 
     mocked_print.assert_not_called()
 
-  @mock.patch('atest.atest_utils.colorful_print')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
   def test_print_and_log_error_missing_format_arg_no_print(self, mocked_print):
     atest_utils.print_and_log_error('bad format %s %s', 'format arg')
 
     mocked_print.assert_not_called()
 
-  @mock.patch('atest.atest_utils.colorful_print')
+  @mock.patch('atest.atest_utils.colorful_print', autospec=True)
   def test_print_and_log_error_extra_format_arg_no_print(self, mocked_print):
     atest_utils.print_and_log_error(
         'bad format %s', 'format arg1', 'format arg2'
@@ -524,7 +548,7 @@ class AtestUtilsUnittests(unittest.TestCase):
         testing_str, green_no, bp_color=constants.RED, auto_wrap=False
     )
     sys.stdout = sys.__stdout__
-    green_highlight_no_wrap_string = '\x1b[1;32;41m%s\x1b[0m' % testing_str
+    green_highlight_no_wrap_string = f'\x1b[1;32;41m{testing_str}\x1b[0m'
     self.assertEqual(capture_output.getvalue(), green_highlight_no_wrap_string)
 
     # Green text, no background, no wrap.
@@ -533,7 +557,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     sys.stdout = capture_output
     atest_utils.colorful_print(testing_str, green_no, auto_wrap=False)
     sys.stdout = sys.__stdout__
-    green_no_high_no_wrap_string = '\x1b[1;32m%s\x1b[0m' % testing_str
+    green_no_high_no_wrap_string = f'\x1b[1;32m{testing_str}\x1b[0m'
     self.assertEqual(capture_output.getvalue(), green_no_high_no_wrap_string)
 
     # Green text with red background and wrap.
@@ -544,7 +568,7 @@ class AtestUtilsUnittests(unittest.TestCase):
         testing_str, green_no, bp_color=constants.RED, auto_wrap=True
     )
     sys.stdout = sys.__stdout__
-    green_highlight_wrap_string = '\x1b[1;32;41m%s\x1b[0m\n' % testing_str
+    green_highlight_wrap_string = f'\x1b[1;32;41m{testing_str}\x1b[0m\n'
     self.assertEqual(capture_output.getvalue(), green_highlight_wrap_string)
 
     # Green text with wrap, but no background.
@@ -553,7 +577,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     sys.stdout = capture_output
     atest_utils.colorful_print(testing_str, green_no, auto_wrap=True)
     sys.stdout = sys.__stdout__
-    green_wrap_no_highlight_string = '\x1b[1;32m%s\x1b[0m\n' % testing_str
+    green_wrap_no_highlight_string = f'\x1b[1;32m{testing_str}\x1b[0m\n'
     self.assertEqual(capture_output.getvalue(), green_wrap_no_highlight_string)
 
   def test_is_supported_mainline_module(self):
@@ -584,10 +608,10 @@ class AtestUtilsUnittests(unittest.TestCase):
     input_file_name = 'mytest_name'
     cache_root = '/a/b/c'
     expect_hashed_name = (
-        '%s.cache' % hashlib.md5(str(input_file_name).encode()).hexdigest()
+        '%s.cache' % hashlib.md5(input_file_name.encode()).hexdigest()
     )
     self.assertEqual(
-        os.path.join(cache_root, expect_hashed_name),
+        str(Path(cache_root) / expect_hashed_name),
         atest_utils.get_test_info_cache_path(input_file_name, cache_root),
     )
 
@@ -604,7 +628,7 @@ class AtestUtilsUnittests(unittest.TestCase):
         atest_utils.load_test_info_cache(test_reference, test_cache_dir),
     )
 
-  @mock.patch('subprocess.check_output')
+  @mock.patch('subprocess.check_output', autospec=True)
   def test_get_modified_files(self, mock_co):
     """Test method get_modified_files"""
     mock_co.side_effect = [
@@ -646,6 +670,7 @@ class AtestUtilsUnittests(unittest.TestCase):
           b'11 22 tracked_fp1.java\n33 44 c/tracked_fp2.java',
           b'55 untracked_fp3.java\n66 a/b/untracked_fp4.py',
       ],
+      autospec=True,
   )
   def test_get_modified_files_with_details(self, _):
     tracked_changed_file_details1 = atest_utils.ChangedFileDetails(
@@ -691,11 +716,11 @@ class AtestUtilsUnittests(unittest.TestCase):
       side_effect=[
           b'goog/main',
           (
-              b'11 22 tracked_fp1.java\n33 44 c/tracked_fp2.java\n- -'
-              b' tracked_fp3.jar'
+              b"""11 22 tracked_fp1.java\n33 44 c/tracked_fp2.java\n- - tracked_fp3.jar"""
           ),
           b'',
       ],
+      autospec=True,
   )
   def test_get_modified_files_with_details_only_tracked_changes(self, _):
     tracked_changed_file_details1 = atest_utils.ChangedFileDetails(
@@ -740,6 +765,7 @@ class AtestUtilsUnittests(unittest.TestCase):
               b' untracked_fp3.jar'
           ),
       ],
+      autospec=True,
   )
   def test_get_modified_files_with_details_only_untracked_changes(self, _):
     untracked_changed_file_details1 = atest_utils.ChangedFileDetails(
@@ -769,7 +795,7 @@ class AtestUtilsUnittests(unittest.TestCase):
         },
     )
 
-  @mock.patch('subprocess.check_output', return_value=b'')
+  @mock.patch('subprocess.check_output', return_value=b'', autospec=True)
   def test_get_modified_files_with_details_empty_changes(self, _):
     modified_files_with_details = atest_utils.get_modified_files_with_details()
 
@@ -854,7 +880,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     )
     self.assertEqual({}, atest_utils.load_json_safely(json_file_path))
 
-  @mock.patch('os.getenv')
+  @mock.patch('os.getenv', autospec=True)
   def test_get_manifest_branch(self, mock_env):
     """Test method get_manifest_branch"""
     build_top = tempfile.TemporaryDirectory()
@@ -873,9 +899,9 @@ class AtestUtilsUnittests(unittest.TestCase):
 
     # 1. The manifest.xml(portal) contains 'include' directive: 'Default.xml'.
     # Search revision in .repo/manifests/Default.xml.
-    with open(portal_xml, 'w') as cache:
+    with open(portal_xml, 'w', encoding='utf-8') as cache:
       cache.write(content_portal)
-    with open(target_xml, 'w') as cache:
+    with open(target_xml, 'w', encoding='utf-8') as cache:
       cache.write(content_manifest)
     self.assertEqual('MONSTER-dev', atest_utils.get_manifest_branch())
     self.assertEqual('aosp-MONSTER-dev', atest_utils.get_manifest_branch(True))
@@ -884,23 +910,23 @@ class AtestUtilsUnittests(unittest.TestCase):
 
     # 2. The manifest.xml contains neither 'include' nor 'revision' directive,
     # keep searching revision in .repo/manifests/default.xml by default.
-    with open(portal_xml, 'w') as cache:
+    with open(portal_xml, 'w', encoding='utf-8') as cache:
       cache.write('<manifest></manifest>')
     default_xml = manifest_dir.joinpath('default.xml')
-    with open(default_xml, 'w') as cache:
+    with open(default_xml, 'w', encoding='utf-8') as cache:
       cache.write(content_manifest)
     self.assertEqual('MONSTER-dev', atest_utils.get_manifest_branch())
     os.remove(default_xml)
     os.remove(portal_xml)
 
     # 3. revision was directly defined in 'manifest.xml'.
-    with open(portal_xml, 'w') as cache:
+    with open(portal_xml, 'w', encoding='utf-8') as cache:
       cache.write(content_manifest)
     self.assertEqual('MONSTER-dev', atest_utils.get_manifest_branch())
     os.remove(portal_xml)
 
     # 4. Return None if the included xml does not exist.
-    with open(portal_xml, 'w') as cache:
+    with open(portal_xml, 'w', encoding='utf-8') as cache:
       cache.write(content_portal)
     self.assertEqual('', atest_utils.get_manifest_branch())
     os.remove(portal_xml)
@@ -916,11 +942,11 @@ class AtestUtilsUnittests(unittest.TestCase):
   def test_quote(self):
     """Test method of quote()"""
     target_str = r'TEST_(F|P)[0-9].*\w$'
-    expected_str = "'TEST_(F|P)[0-9].*\w$'"
+    expected_str = r"'TEST_(F|P)[0-9].*\w$'"
     self.assertEqual(atest_utils.quote(target_str), expected_str)
     self.assertEqual(atest_utils.quote('TEST_P224'), 'TEST_P224')
 
-  @mock.patch('builtins.input', return_value='')
+  @mock.patch('builtins.input', return_value='', autospec=True)
   def test_prompt_with_yn_result(self, mock_input):
     """Test method of prompt_with_yn_result"""
     msg = 'Do you want to continue?'
@@ -1137,6 +1163,38 @@ class AtestUtilsUnittests(unittest.TestCase):
     expect_types = set([FilterType.WILDCARD_FILTER.value])
     self.assertEqual(atest_utils.get_filter_types(filters), expect_types)
 
+  @mock.patch(
+      'subprocess.check_output',
+      return_value=b'127.0.0.1:40623\toffline\n127.0.0.1:40625\toffline\n',
+      autospec=True,
+  )
+  def test_are_all_devices_offline_all_offline(self, _):
+    """Test method are_all_devices_offline with all devices offline."""
+    self.assertTrue(atest_utils.are_all_devices_offline())
+
+  @mock.patch(
+      'subprocess.check_output',
+      return_value=b'127.0.0.1:40623\toffline\n127.0.0.1:40625\tdevice\n',
+      autospec=True,
+  )
+  def test_are_all_devices_offline_mixed(self, _):
+    """Test method are_all_devices_offline with mixed devices."""
+    self.assertFalse(atest_utils.are_all_devices_offline())
+
+  @mock.patch(
+      'subprocess.check_output',
+      return_value=b'127.0.0.1:40623\tdevice\n127.0.0.1:40625\tdevice\n',
+      autospec=True,
+  )
+  def test_are_all_devices_offline_all_online(self, _):
+    """Test method are_all_devices_offline with all devices online."""
+    self.assertFalse(atest_utils.are_all_devices_offline())
+
+  @mock.patch('subprocess.check_output', return_value=b'', autospec=True)
+  def test_are_all_devices_offline_no_devices(self, _):
+    """Test method are_all_devices_offline with no devices."""
+    self.assertTrue(atest_utils.are_all_devices_offline())
+
   def test_get_bp_content(self):
     """Method get_bp_content."""
     # 1. "manifest" and "instrumentation_for" are defined.
@@ -1154,7 +1212,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     }
     temp_dir = tempfile.TemporaryDirectory()
     tmpbp = Path(temp_dir.name).joinpath('Android.bp')
-    with open(tmpbp, 'w') as cache:
+    with open(tmpbp, 'w', encoding='utf-8') as cache:
       cache.write(content)
     self.assertEqual(
         atest_utils.get_bp_content(tmpbp, 'android_test'), expected_result
@@ -1173,7 +1231,7 @@ class AtestUtilsUnittests(unittest.TestCase):
     }
     temp_dir = tempfile.TemporaryDirectory()
     tmpbp = Path(temp_dir.name).joinpath('Android.bp')
-    with open(tmpbp, 'w') as cache:
+    with open(tmpbp, 'w', encoding='utf-8') as cache:
       cache.write(content)
     self.assertEqual(
         atest_utils.get_bp_content(tmpbp, 'android_app'), expected_result
@@ -1188,7 +1246,7 @@ class AtestUtilsUnittests(unittest.TestCase):
         }"""
     temp_dir = tempfile.TemporaryDirectory()
     tmpbp = Path(temp_dir.name).joinpath('Android.mk')
-    with open(tmpbp, 'w') as cache:
+    with open(tmpbp, 'w', encoding='utf-8') as cache:
       cache.write(content)
     self.assertEqual(atest_utils.get_bp_content(tmpbp, 'android_app'), {})
     temp_dir.cleanup()
@@ -1317,6 +1375,95 @@ FAILED            : 0
     )
 
     self.assertEqual(actual_elapsed_time, expected_elapsed_time)
+
+  def test_flatten_test_filters_simple(self):
+    from atest.test_finders import test_info
+
+    f1 = test_info.TestFilter('ClassA', frozenset(['Method1']))
+    f2 = test_info.TestFilter('ClassA', frozenset(['Method2']))
+    flat = atest_utils.flatten_test_filters(frozenset([f1, f2]))
+    self.assertEqual(len(flat), 1)
+    f = list(flat)[0]
+    self.assertEqual(f.class_name, 'ClassA')
+    self.assertEqual(f.methods, frozenset(['Method1', 'Method2']))
+
+  def test_flatten_test_infos_simple(self):
+    from atest.test_finders import test_info
+
+    ti1 = test_info.TestInfo('Module1', 'Runner', set(), data={})
+    ti2 = test_info.TestInfo('Module1', 'Runner', set(), data={})
+    flat = atest_utils.flatten_test_infos([ti1, ti2])
+    self.assertEqual(len(flat), 1)
+    self.assertEqual(flat[0].test_name, 'Module1')
+
+
+class RunLimitedOutputTest(unittest.TestCase):
+  """Tests run_limited_output function."""
+
+  @mock.patch('pty.openpty')
+  @mock.patch('subprocess.Popen')
+  @mock.patch('atest.atest_utils.stream_io_output')
+  @mock.patch('io.open')
+  @mock.patch('os.close')
+  def test_run_limited_output_with_pty(
+      self,
+      mock_close,
+      mock_io_open,
+      mock_stream_io_output,
+      mock_popen,
+      mock_openpty,
+  ):
+    """Test run_limited_output using PTY path."""
+    mock_openpty.return_value = (10, 20)  # controller_fd=10, subprocess_fd=20
+
+    mock_proc = mock.Mock()
+    mock_proc.wait.return_value = 0
+    mock_popen.return_value.__enter__.return_value = mock_proc
+
+    atest_utils.run_limited_output(['cmd'], env_vars={'EXISTING': 'val'})
+
+    # Check that SOONG_UI_TABLE_HEIGHT is set to '0'
+    expected_env = {'EXISTING': 'val', 'SOONG_UI_TABLE_HEIGHT': '0'}
+    mock_popen.assert_called_once_with(
+        ['cmd'],
+        stdout=20,
+        stderr=subprocess.STDOUT,
+        env=expected_env,
+        shell=False,
+        start_new_session=False,
+    )
+
+    # Check that subprocess fd is closed
+    mock_close.assert_any_call(20)
+
+    # Check that controller_file is opened on controller_fd (10)
+    mock_io_open.assert_called_once_with(10, 'r', encoding='utf-8', newline='')
+
+  @mock.patch('pty.openpty')
+  @mock.patch('subprocess.Popen')
+  @mock.patch('atest.atest_utils.stream_io_output')
+  def test_run_limited_output_fallback_on_pty_failure(
+      self, mock_stream_io_output, mock_popen, mock_openpty
+  ):
+    """Test run_limited_output fallback path when PTY initialization fails."""
+    mock_openpty.side_effect = AttributeError('pty not supported')
+
+    mock_proc = mock.Mock()
+    mock_proc.wait.return_value = 0
+    mock_popen.return_value.__enter__.return_value = mock_proc
+
+    atest_utils.run_limited_output(['cmd'], env_vars={'EXISTING': 'val'})
+
+    # Check that popen is called with PIPE
+    mock_popen.assert_called_once_with(
+        ['cmd'],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env={'EXISTING': 'val'},
+        shell=False,
+        start_new_session=False,
+        text=True,
+    )
 
 
 if __name__ == '__main__':

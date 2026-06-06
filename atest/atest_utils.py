@@ -14,17 +14,15 @@
 
 """Utility functions for atest."""
 
-
 # pylint: disable=import-outside-toplevel
 # pylint: disable=too-many-lines
-
-from __future__ import print_function
 
 from collections import deque
 from dataclasses import dataclass
 import datetime
 import enum
 import fnmatch
+import gzip
 import hashlib
 import html
 import importlib.resources
@@ -55,13 +53,14 @@ from atest import constants
 from atest.atest_enum import DetectType, ExitCode, FilterType
 from atest.metrics import metrics
 from atest.metrics import metrics_utils
+from atest.test_finders import test_info
 from atest.tf_proto import test_record_pb2
 
-DEFAULT_OUTPUT_ROLLING_LINES = 8
+DEFAULT_OUTPUT_ROLLING_LINES = 12
 _BASH_CLEAR_PREVIOUS_LINE_CODE = '\033[F\033[K'
 _BASH_RESET_CODE = '\033[0m'
 DIST_OUT_DIR = Path(
-    os.environ.get(constants.ANDROID_BUILD_TOP, os.getcwd()) + '/out/dist/'
+    os.environ.get(constants.ANDROID_BUILD_TOP, os.getcwd()), 'out', 'dist'
 )
 MAINLINE_MODULES_EXT_RE = re.compile(r'\.(apex|apks|apk)$')
 TEST_WITH_MAINLINE_MODULES_RE = re.compile(
@@ -76,6 +75,10 @@ _FAILED_OUTPUT_LINE_LIMIT = 100
 # Regular expression to match the start of a ninja compile:
 # ex: [ 99% 39710/39711]
 _BUILD_COMPILE_STATUS = re.compile(r'\[\s*(\d{1,3}%\s+)?\d+/\d+\]')
+_TF_ERROR_LOG_RE = re.compile(
+    r'^((0[1-9])|(1[0-2]))-((0[1-9])|([12][0-9])|(3[0-1])) '
+    r'(([0-1][0-9])|([2][0-3])):([0-5][0-9]):([0-5][0-9]) (E|W/)'
+)
 _BUILD_FAILURE = 'FAILED: '
 BUILD_TOP_HASH = hashlib.md5(
     os.environ.get(constants.ANDROID_BUILD_TOP, '').encode()
@@ -108,6 +111,7 @@ _WILDCARD_CHARS = {'?', '*'}
 
 _WILDCARD_FILTER_RE = re.compile(r'.*[?|*]$')
 _REGULAR_FILTER_RE = re.compile(r'.*\w$')
+
 
 SUGGESTIONS = {
     # (b/177626045) If Atest does not install target application properly.
@@ -246,12 +250,10 @@ def get_build_cmd(dump=False):
   Returns:
       A list of soong build command.
   """
-  make_cmd = '%s/%s' % (
-      os.path.relpath(
-          os.environ.get(constants.ANDROID_BUILD_TOP, os.getcwd()), os.getcwd()
-      ),
-      _BUILD_CMD,
+  build_top_rel = os.path.relpath(
+      os.environ.get(constants.ANDROID_BUILD_TOP, os.getcwd())
   )
+  make_cmd = f'{build_top_rel}/{_BUILD_CMD}'
   if dump:
     return [make_cmd, '--dumpvar-mode', 'report_config']
   return [
@@ -298,8 +300,47 @@ def _capture_limited_output(full_log):
     output = full_log
   if len(output) >= _FAILED_OUTPUT_LINE_LIMIT:
     output = output[-_FAILED_OUTPUT_LINE_LIMIT:]
-  output = 'Output (may be trimmed):\n%s' % ''.join(output)
+  output = f'Output (may be trimmed):\n{"".join(output)}'
   return output
+
+
+def detect_unknown_targets() -> Set[str]:
+  """Checks if the build log indicates unknown target errors.
+
+  Returns:
+      A set of unknown target names found.
+  """
+  log_path = get_build_out_dir('verbose.log.gz')
+  print(f'Checking log path: {log_path}')
+  if not log_path.is_file():
+    print(f'Log file not found: {log_path}')
+    return set()
+  try:
+    with gzip.open(log_path, 'rt', encoding='utf-8') as f:
+      content = f.read()
+      matches = re.findall(r"(?i)unknown target ['\"]([^'\"]+)['\"]", content)
+      print(f'Found matches: {matches}')
+      return set(matches)
+  except IOError:
+    logging.debug(f'Failed to read log file {log_path}')
+  return set()
+
+
+def _is_useless_print(line: str) -> bool:
+  """Returns True if the line is a known useless print.
+
+  Args:
+      line: The line to check.
+
+  Returns:
+      True if the line is a useless print. False otherwise.
+  """
+  return (
+      'I/CommandInterrupter: Interrupt blocked' in line
+      or 'I/CommandInterrupter: Interrupt allowed' in line
+      or 'I/AndroidBuildApiLogSaver: fetch invocation id' in line
+      or 'I/AndroidBuildApiLogSaver: I' in line
+  )
 
 
 def stream_io_output(
@@ -308,6 +349,7 @@ def stream_io_output(
     full_output_receiver: IO = None,
     io_output: IO = None,
     is_io_output_atty=None,
+    log_file_path: str = None,
 ):
   """Stream an IO output with max number of rolling lines to display if set.
 
@@ -318,103 +360,135 @@ def stream_io_output(
       full_output_receiver: Optional io to receive the full output.
       io_output: The file-like object to write the output to.
       is_io_output_atty: Whether the io_output is a TTY.
+      log_file_path: Optional path to a file to save the streamed output.
   """
   if io_output is None:
     io_output = _original_sys_stdout
   if is_io_output_atty is None:
     is_io_output_atty = _has_colors(io_output)
-  if not max_lines or not is_io_output_atty:
+
+  log_file = None
+  if log_file_path:
+    try:
+      log_file = open(log_file_path, 'w', encoding='utf-8')
+    except IOError as e:
+      logging.debug('Failed to open log file %s: %s', log_file_path, e)
+
+  try:
+    if not max_lines or not is_io_output_atty:
+      for line in iter(io_input.readline, ''):
+        if not line:
+          break
+        if full_output_receiver is not None:
+          full_output_receiver.write(
+              line if isinstance(line, str) else line.decode('utf-8')
+          )
+        if log_file:
+          try:
+            log_file.write(
+                line if isinstance(line, str) else line.decode('utf-8')
+            )
+          except IOError:
+            pass
+        io_output.write(line)
+        io_output.flush()
+      return
+
+    term_width, _ = get_terminal_size()
+    last_lines = deque(maxlen=max_lines)
+    is_rolling = True
+
+    def reset_output():
+      if is_rolling and last_lines:
+        io_output.write(_BASH_CLEAR_PREVIOUS_LINE_CODE * (len(last_lines) + 2))
+
+    def write_output(new_lines: list[str]):
+      if not is_rolling:
+        return
+      last_lines.extend(new_lines)
+      lines = ['========== Rolling subprocess output ==========']
+      lines.extend(last_lines)
+      lines.append('-----------------------------------------------')
+      io_output.write('\n'.join(lines))
+      io_output.write('\n')
+      io_output.flush()
+
+    original_stdout = sys.stdout
+    original_stderr = sys.stderr
+
+    original_stdout.write('\n')
+
+    lock = threading.Lock()
+
+    class SafeStdout:
+
+      def __init__(self):
+        self._buffers = []
+
+      def write(self, buf: str) -> None:
+        if len(buf) == 1 and buf[0] == '\n' and self._buffers:
+          with lock:
+            reset_output()
+            original_stdout.write(''.join(self._buffers))
+            original_stdout.write('\n')
+            original_stdout.flush()
+            write_output([])
+            self._buffers.clear()
+        else:
+          self._buffers.append(buf)
+
+      def flush(self) -> None:
+        original_stdout.flush()
+
+    sys.stdout = SafeStdout()
+    sys.stderr = sys.stdout
+
     for line in iter(io_input.readline, ''):
       if not line:
         break
+      line = line.decode('utf-8') if isinstance(line, bytes) else line
+      if _is_useless_print(line):
+        continue
       if full_output_receiver is not None:
-        full_output_receiver.write(
-            line if isinstance(line, str) else line.decode('utf-8')
-        )
-      io_output.write(line)
-      io_output.flush()
-    return
+        full_output_receiver.write(line)
+      if log_file:
+        try:
+          log_file.write(line)
+        except IOError:
+          pass
+      line = line.rstrip().replace('\t', '  ')
+      # Split the line if it's longer than the terminal width
+      wrapped_lines = (
+          [line]
+          if len(line) <= term_width
+          else [
+              line[i : i + term_width] for i in range(0, len(line), term_width)
+          ]
+      )
+      with lock:
+        reset_output()
+        write_output(wrapped_lines)
 
-  term_width, _ = get_terminal_size()
-  last_lines = deque(maxlen=max_lines)
-  is_rolling = True
-
-  def reset_output():
-    if is_rolling and last_lines:
-      io_output.write(_BASH_CLEAR_PREVIOUS_LINE_CODE * (len(last_lines) + 2))
-
-  def write_output(new_lines: list[str]):
-    if not is_rolling:
-      return
-    last_lines.extend(new_lines)
-    lines = ['========== Rolling subprocess output ==========']
-    lines.extend(last_lines)
-    lines.append('-----------------------------------------------')
-    io_output.write('\n'.join(lines))
-    io_output.write('\n')
-    io_output.flush()
-
-  original_stdout = sys.stdout
-  original_stderr = sys.stderr
-
-  original_stdout.write('\n')
-
-  lock = threading.Lock()
-
-  class SafeStdout:
-
-    def __init__(self):
-      self._buffers = []
-
-    def write(self, buf: str) -> None:
-      if len(buf) == 1 and buf[0] == '\n' and self._buffers:
-        with lock:
-          reset_output()
-          original_stdout.write(''.join(self._buffers))
-          original_stdout.write('\n')
-          original_stdout.flush()
-          write_output([])
-          self._buffers.clear()
-      else:
-        self._buffers.append(buf)
-
-    def flush(self) -> None:
-      original_stdout.flush()
-
-  sys.stdout = SafeStdout()
-  sys.stderr = sys.stdout
-
-  for line in iter(io_input.readline, ''):
-    if not line:
-      break
-    line = line.decode('utf-8') if isinstance(line, bytes) else line
-    if full_output_receiver is not None:
-      full_output_receiver.write(line)
-    line = line.rstrip().replace('\t', '  ')
-    # Split the line if it's longer than the terminal width
-    wrapped_lines = (
-        [line]
-        if len(line) <= term_width
-        else [line[i : i + term_width] for i in range(0, len(line), term_width)]
-    )
     with lock:
       reset_output()
-      write_output(wrapped_lines)
+      is_rolling = False
+      io_output.write(_BASH_RESET_CODE)
+      io_output.flush()
 
-  with lock:
-    reset_output()
-    is_rolling = False
-    io_output.write(_BASH_RESET_CODE)
-    io_output.flush()
+    sys.stdout = original_stdout
+    sys.stderr = original_stderr
 
-  sys.stdout = original_stdout
-  sys.stderr = original_stderr
-
-  io_input.close()
+    io_input.close()
+  finally:
+    if log_file:
+      try:
+        log_file.close()
+      except IOError:
+        pass
 
 
 def run_limited_output(
-    cmd, env_vars=None, shell=False, start_new_session=False
+    cmd, env_vars=None, shell=False, start_new_session=False, log_file_path=None
 ):
   """Runs a given command and streams the output on a single line in stdout.
 
@@ -424,33 +498,105 @@ def run_limited_output(
       shell: Optional arg. Whether to use shell to run the command.
       start_new_session: Optional arg. Whether to start a new session for the
         command.
+      log_file_path: Optional path to a file to save the streamed output.
 
   Raises:
       subprocess.CalledProcessError: When the command exits with a non-0
           exitcode.
   """
-  # Send stderr to stdout so we only have to deal with a single pipe.
-  with subprocess.Popen(
-      cmd,
-      stdout=subprocess.PIPE,
-      stderr=subprocess.STDOUT,
-      env=env_vars,
-      shell=shell,
-      start_new_session=start_new_session,
-      text=True,
-  ) as proc:
-    full_output_receiver = io.StringIO()
-    stream_io_output(
-        proc.stdout,
-        DEFAULT_OUTPUT_ROLLING_LINES,
-        full_output_receiver,
-        _original_sys_stdout,
-    )
-    returncode = proc.wait()
-    if returncode:
-      raise subprocess.CalledProcessError(
-          returncode, cmd, full_output_receiver.getvalue()
+  # Attempt to use PTY for beautiful real-time build progress. Fall back to
+  # standard pipes if pty is not supported or fails to initialize.
+  use_pty = False
+  try:
+    import pty
+    import errno
+
+    controller_fd, subprocess_fd = pty.openpty()
+    use_pty = True
+  except (ImportError, AttributeError):
+    pass
+
+  if use_pty:
+
+    class PtyReader:
+
+      def __init__(self, file_obj):
+        self.file_obj = file_obj
+
+      def readline(self, *args, **kwargs):
+        try:
+          return self.file_obj.readline(*args, **kwargs)
+        except OSError as e:
+          if e.errno == errno.EIO:
+            return ''
+          raise
+
+      def close(self):
+        self.file_obj.close()
+
+    env_vars = dict(env_vars) if env_vars else os.environ.copy()
+    env_vars['SOONG_UI_TABLE_HEIGHT'] = '0'
+
+    try:
+      with subprocess.Popen(
+          cmd,
+          stdout=subprocess_fd,
+          stderr=subprocess.STDOUT,
+          env=env_vars,
+          shell=shell,
+          start_new_session=start_new_session,
+      ) as proc:
+        os.close(subprocess_fd)
+        subprocess_fd = None
+
+        controller_file = io.open(
+            controller_fd, 'r', encoding='utf-8', newline=''
+        )
+        pty_reader = PtyReader(controller_file)
+
+        full_output_receiver = io.StringIO()
+        stream_io_output(
+            pty_reader,
+            DEFAULT_OUTPUT_ROLLING_LINES,
+            full_output_receiver,
+            _original_sys_stdout,
+            log_file_path=log_file_path,
+        )
+        returncode = proc.wait()
+        if returncode:
+          raise subprocess.CalledProcessError(
+              returncode, cmd, full_output_receiver.getvalue()
+          )
+    finally:
+      if subprocess_fd is not None:
+        try:
+          os.close(subprocess_fd)
+        except OSError:
+          pass
+  else:
+    # Send stderr to stdout so we only have to deal with a single pipe.
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env_vars,
+        shell=shell,
+        start_new_session=start_new_session,
+        text=True,
+    ) as proc:
+      full_output_receiver = io.StringIO()
+      stream_io_output(
+          proc.stdout,
+          DEFAULT_OUTPUT_ROLLING_LINES,
+          full_output_receiver,
+          _original_sys_stdout,
+          log_file_path=log_file_path,
       )
+      returncode = proc.wait()
+      if returncode:
+        raise subprocess.CalledProcessError(
+            returncode, cmd, full_output_receiver.getvalue()
+        )
 
 
 def get_build_out_dir(*joinpaths) -> Path:
@@ -491,11 +637,12 @@ def update_build_env(env: Dict[str, str]):
   _BUILD_ENV.update(env)
 
 
-def build(build_targets: Set[str]):
+def build(build_targets: Set[str], results_dir: str = None):
   """Shell out and invoke run_build_cmd to make build_targets.
 
   Args:
       build_targets: A set of strings of build targets to make.
+      results_dir: Optional directory to save build logs.
 
   Returns:
       Boolean of whether build command was successful, True if nothing to
@@ -510,29 +657,29 @@ def build(build_targets: Set[str]):
   full_env_vars = os.environ.copy()
   update_build_env(full_env_vars)
   print(
-      '\n%s\n%s'
-      % (mark_cyan('Building Dependencies...'), ', '.join(build_targets))
+      f"\n{mark_cyan('Building Dependencies...')}\n{', '.join(build_targets)}"
   )
   logging.debug('Building Dependencies: %s', ' '.join(build_targets))
   cmd = get_build_cmd() + list(build_targets)
-  return _run_build_cmd(cmd, _BUILD_ENV)
+  return _run_build_cmd(cmd, _BUILD_ENV, results_dir=results_dir)
 
 
 def _run_build_cmd_with_limited_output(
-    cmd: List[str], env_vars: Dict[str, str] = None
+    cmd: List[str], env_vars: Dict[str, str] = None, log_file_path: str = None
 ) -> None:
   """Runs the build command and streams the output on a single line in stdout.
 
   Args:
       cmd: A list of strings representing the command to run.
       env_vars: Optional arg. Dict of env vars to set during build.
+      log_file_path: Optional path to a file to save the streamed output.
 
   Raises:
       subprocess.CalledProcessError: When the command exits with a non-0
           exitcode.
   """
   try:
-    run_limited_output(cmd, env_vars=env_vars)
+    run_limited_output(cmd, env_vars=env_vars, log_file_path=log_file_path)
   except subprocess.CalledProcessError as e:
     # get error log from "OUT_DIR/error.log"
     error_log_file = get_build_out_dir('error.log')
@@ -546,12 +693,15 @@ def _run_build_cmd_with_limited_output(
     raise subprocess.CalledProcessError(e.returncode, e.cmd, output)
 
 
-def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str]):
+def _run_build_cmd(
+    cmd: List[str], env_vars: Dict[str, str], results_dir: str = None
+):
   """The main process of building targets.
 
   Args:
       cmd: A list of soong command.
       env_vars: Dict of environment variables used for build.
+      results_dir: Optional directory to save build logs.
 
   Returns:
       Boolean of whether build command was successful, True if nothing to
@@ -560,7 +710,10 @@ def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str]):
   logging.debug('Executing command: %s', cmd)
   build_profiler = _build_env_profiling()
   try:
-    if env_vars.get('BUILD_OUTPUT_MODE') == BuildOutputMode.STREAMED.value:
+    if (
+        env_vars.get('BUILD_OUTPUT_MODE') == BuildOutputMode.STREAMED.value
+        or is_agentic_invocation()
+    ):
       print()
       subprocess.check_call(cmd, stderr=subprocess.STDOUT, env=env_vars)
     else:
@@ -570,13 +723,17 @@ def _run_build_cmd(cmd: List[str], env_vars: Dict[str, str]):
       # See b/233044822 for more details.
       log_path = get_build_out_dir('verbose.log.gz')
       print(
-          '\n(Build log may not reflect actual status in simple output'
-          'mode; check {} for detail after build finishes.)'.format(
-              mark_cyan(f'{log_path}')
-          ),
+          '\n(Build log may not reflect actual status in simple outputmode;'
+          f' check {mark_cyan(str(log_path))} for detail after build'
+          ' finishes.)',
           end='',
       )
-      _run_build_cmd_with_limited_output(cmd, env_vars=env_vars)
+      log_file_path = None
+      if results_dir:
+        log_file_path = os.path.join(results_dir, 'subprocess_output_build.txt')
+      _run_build_cmd_with_limited_output(
+          cmd, env_vars=env_vars, log_file_path=log_file_path
+      )
     _send_build_condition_metrics(build_profiler, cmd)
     print_and_log_info('Build successful')
     return True
@@ -634,7 +791,14 @@ def is_test_mapping(args):
       True if the args indicates atest shall run tests in test mapping. False
       otherwise.
   """
-  if any((args.host_unit_test_only, args.smart_test_selection)):
+  if any((
+      args.host_unit_test_only,
+      args.smart_test_selection,
+      args.run_affected_triggers,
+      args.test_execution_plans,
+      args.test_triggers,
+      args.test_workflows,
+  )):
     return False
   if any((args.test_mapping, args.include_subdirs, not args.tests)):
     return True
@@ -645,6 +809,15 @@ def is_test_mapping(args):
 def is_atty_terminal() -> bool:
   """Check if the current process is running in a TTY."""
   return getattr(_original_sys_stdout, 'isatty', lambda: False)()
+
+
+def is_agentic_invocation() -> bool:
+  """Returns True if the current invocation is from an agentic tool."""
+  return (
+      os.environ.get('GEMINI_CLI', '0') == '1'
+      or os.environ.get('INVOKER_INFO_NAME', '') == 'jetski'
+      or os.environ.get('ANTIGRAVITY_AGENT', '0') == '1'
+  )
 
 
 def _has_colors(stream):
@@ -660,7 +833,7 @@ def _has_colors(stream):
   # Auto color only on TTYs
   # curses.tigetnum() cannot be used for telling supported color numbers
   # because it does not come with the prebuilt py3-cmd.
-  return getattr(stream, 'isatty', lambda: False)()
+  return stream.isatty() if hasattr(stream, 'isatty') else False
 
 
 def colorize(text, color, bp_color=None):
@@ -675,28 +848,16 @@ def colorize(text, color, bp_color=None):
   Returns:
       Colorful string with ANSI escape code.
   """
+  if not _has_colors(_original_sys_stdout):
+    return text
+
   clr_pref = '\033[1;'
   clr_suff = '\033[0m'
-  has_colors = _has_colors(_original_sys_stdout)
-  if has_colors:
-    background_color = ''
-    if bp_color:
-      # Foreground(Text) ranges from 30-37
-      text_color = 30 + color
-      # Background ranges from 40-47
-      background_color = ';%d' % (40 + bp_color)
-    else:
-      text_color = 30 + color
-    clr_str = '%s%d%sm%s%s' % (
-        clr_pref,
-        text_color,
-        background_color,
-        text,
-        clr_suff,
-    )
-  else:
-    clr_str = text
-  return clr_str
+  # Foreground(Text) ranges from 30-37
+  text_color = 30 + color
+  # Background ranges from 40-47
+  background_color = f';{40 + bp_color}' if bp_color else ''
+  return f'{clr_pref}{text_color}{background_color}m{text}{clr_suff}'
 
 
 def mark_red(text):
@@ -829,14 +990,14 @@ def _get_hashed_file_name(main_file_name):
   """
   hashed_fn = hashlib.md5(str(main_file_name).encode())
   hashed_name = hashed_fn.hexdigest()
-  return hashed_name + '.cache'
+  return f'{hashed_name}.cache'
 
 
 def md5sum(filename):
   """Generate MD5 checksum of a file.
 
   Args:
-      name: A string of a filename.
+      filename: A string of a filename.
 
   Returns:
       A string of hashed MD5 checksum.
@@ -844,11 +1005,11 @@ def md5sum(filename):
   filename = Path(filename)
   if not filename.is_file():
     return ''
+  hasher = hashlib.md5()
   with open(filename, 'rb') as target:
-    content = target.read()
-  if not isinstance(content, bytes):
-    content = content.encode('utf-8')
-  return hashlib.md5(content).hexdigest()
+    while chunk := target.read(4096):
+      hasher.update(chunk)
+  return hasher.hexdigest()
 
 
 def check_md5(check_file, missing_ok=False):
@@ -897,8 +1058,8 @@ def save_md5(filenames, save_file):
   for f in filenames:
     name = Path(f)
     if not name.is_file():
-      print_and_log_warning(' ignore %s: not a file.', name)
-    data.update({str(name): md5sum(name)})
+      print_and_log_warning(f' ignore {name}: not a file.')
+    data[str(name)] = md5sum(name)
   with open(save_file, 'w+', encoding='utf-8') as _file:
     json.dump(data, _file)
 
@@ -959,8 +1120,7 @@ def update_test_info_cache(test_reference, test_infos, cache_root=None):
   """
   if not cache_root:
     cache_root = get_cache_root()
-  if not os.path.isdir(cache_root):
-    os.makedirs(cache_root)
+  os.makedirs(cache_root, exist_ok=True)
   cache_path = get_test_info_cache_path(test_reference, cache_root)
   # Save test_info to files.
   try:
@@ -1078,8 +1238,8 @@ def get_modified_files(root_dir):
     for git_path in git_paths:
       # Find modified files from git working tree status.
       git_status_cmd = (
-          "repo forall {} -c git status --short | awk '{{print $NF}}'"
-      ).format(git_path)
+          f"repo forall {git_path} -c git status --short | awk '{{print $NF}}'"
+      )
       modified_wo_commit = (
           subprocess.check_output(git_status_cmd, shell=True)
           .decode()
@@ -1087,7 +1247,9 @@ def get_modified_files(root_dir):
           .splitlines()
       )
       for change in modified_wo_commit:
-        modified_files.add(os.path.normpath('{}/{}'.format(git_path, change)))
+        modified_files.add(
+            os.path.normpath(os.path.join(git_path, change.lstrip(os.path.sep)))
+        )
       # Find modified files that are committed but not yet merged.
       remote_branch = _get_remote_branch(git_path)
       find_modified_files = _FIND_MODIFIED_FILES_CMDS.format(
@@ -1099,7 +1261,9 @@ def get_modified_files(root_dir):
           .splitlines()
       )
       for line in commit_modified_files:
-        modified_files.add(os.path.normpath('{}/{}'.format(git_path, line)))
+        modified_files.add(
+            os.path.normpath(os.path.join(git_path, line.lstrip(os.path.sep)))
+        )
   except (OSError, subprocess.CalledProcessError) as err:
     logging.debug('Exception raised: %s', err)
   return modified_files
@@ -1157,14 +1321,11 @@ def get_modified_files_with_details() -> set[ChangedFileDetails]:
 
 
 def _get_number_lines_changed(file_change_info: str) -> int:
-  number_of_lines_changed = 0
-
   try:
-    number_of_lines_changed = int(file_change_info)
+    return int(file_change_info)
   except ValueError:
     logging.debug('failed to get the num of lines changed.')
-
-  return number_of_lines_changed
+    return 0
 
 
 def delimiter(char, length=_DEFAULT_TERMINAL_WIDTH, prenl=0, postnl=0):
@@ -1200,7 +1361,7 @@ def find_files(path, file_name=constants.TEST_MAPPING, followlinks=False):
       for filename in fnmatch.filter(filenames, file_name):
         match_files.append(os.path.join(root, filename))
     except re.error as e:
-      msg = 'Unable to locate %s among %s' % (file_name, filenames)
+      msg = f'Unable to locate {file_name} among {filenames}'
       logging.debug(msg)
       logging.debug('Exception: %s', e)
       metrics.AtestExitEvent(
@@ -1221,22 +1382,23 @@ def extract_zip_text(zip_path):
   Returns:
       The string in input zip file.
   """
-  content = ''
+  content = []
   try:
     with zipfile.ZipFile(zip_path) as zip_file:
       for filename in zip_file.namelist():
         if os.path.isdir(filename):
           continue
         # Force change line if multiple text files in zip
-        content = content + '\n'
+        content.append('\n')
         # read the file
         with zip_file.open(filename) as extract_file:
           for line in extract_file:
-            if matched_tf_error_log(line.decode()):
-              content = content + line.decode()
+            decoded_line = line.decode()
+            if matched_tf_error_log(decoded_line):
+              content.append(decoded_line)
   except zipfile.BadZipfile as err:
     logging.debug('Exception raised: %s', err)
-  return content
+  return ''.join(content)
 
 
 def matched_tf_error_log(content):
@@ -1252,13 +1414,7 @@ def matched_tf_error_log(content):
       True if the content matches the regular expression for tradefed error or
       warning log.
   """
-  reg = (
-      '^((0[1-9])|(1[0-2]))-((0[1-9])|([12][0-9])|(3[0-1])) '
-      '(([0-1][0-9])|([2][0-3])):([0-5][0-9]):([0-5][0-9]) (E|W/)'
-  )
-  if re.search(reg, content):
-    return True
-  return False
+  return bool(_TF_ERROR_LOG_RE.search(content))
 
 
 def read_test_record(path):
@@ -1301,9 +1457,10 @@ def load_json_safely(jsonfile):
   """
   if isinstance(jsonfile, bytes):
     jsonfile = jsonfile.decode('utf-8')
-  if Path(jsonfile).is_file():
+  file_path = Path(jsonfile)
+  if file_path.is_file():
     try:
-      with open(jsonfile, 'r', encoding='utf-8') as cache:
+      with file_path.open('r', encoding='utf-8') as cache:
         return json.load(cache)
     except json.JSONDecodeError:
       logging.debug('Exception happened while loading %s.', jsonfile)
@@ -1339,7 +1496,8 @@ def get_atest_version():
     )
     version_file = Path(__file__).resolve().parent.joinpath('VERSION')
     if Path(version_file).is_file():
-      return open(version_file, encoding='utf-8').read()
+      with open(version_file, encoding='utf-8') as f:
+        return f.read()
 
   # Try fetching commit date (%ci) and commit hash (%h).
   git_cmd = 'git log -1 --pretty=format:"%ci;%h"'
@@ -1403,7 +1561,7 @@ def get_manifest_branch(show_aosp=False):
       # to be treat as test failure. Or test_get_manifest_branch unit test
       # could be fix if return None if portal_xml or default_xml not
       # exist.
-      logging.info('%s could not be read.', xml)
+      logging.info(f'{xml} could not be read.')
       return ''
     default_tags = xml_root.findall('./default')
     if default_tags:
@@ -1423,7 +1581,7 @@ def get_manifest_branch(show_aosp=False):
       # to be treat as test failure. Or test_get_manifest_branch unit test
       # could be fix if return None if portal_xml or default_xml not
       # exist.
-      logging.info('%s could not be read.', xml)
+      logging.info(f'{xml} could not be read.')
       return Path()
     include_tags = xml_root.findall('./include')
     if include_tags:
@@ -1446,12 +1604,11 @@ def get_manifest_branch(show_aosp=False):
 
 def get_build_target():
   """Get the build target form system environment TARGET_PRODUCT."""
-  build_target = '%s-%s-%s' % (
-      os.getenv(constants.ANDROID_TARGET_PRODUCT, None),
-      os.getenv('TARGET_RELEASE', None),
-      os.getenv(constants.TARGET_BUILD_VARIANT, None),
+  return (
+      f'{os.getenv(constants.ANDROID_TARGET_PRODUCT, None)}-'
+      f"{os.getenv('TARGET_RELEASE', None)}-"
+      f'{os.getenv(constants.TARGET_BUILD_VARIANT, None)}'
   )
-  return build_target
 
 
 def has_wildcard(test_name):
@@ -1468,9 +1625,7 @@ def has_wildcard(test_name):
   if isinstance(test_name, str):
     return any(char in test_name for char in _WILDCARD_CHARS)
   if isinstance(test_name, list):
-    for name in test_name:
-      if has_wildcard(name):
-        return True
+    return any(has_wildcard(name) for name in test_name)
   return False
 
 
@@ -1483,7 +1638,7 @@ def is_build_file(path):
   Return:
       True if path is android build file, False otherwise.
   """
-  return bool(os.path.splitext(path)[-1] in _ANDROID_BUILD_EXT)
+  return os.path.splitext(path)[-1] in _ANDROID_BUILD_EXT
 
 
 def quote(input_str):
@@ -1499,7 +1654,7 @@ def quote(input_str):
   Returns: A string with single quotes if regex chars were detected.
   """
   if has_chars(input_str, _REGEX_CHARS):
-    return "'" + input_str + "'"
+    return f"'{input_str}'"
   return input_str
 
 
@@ -1513,10 +1668,7 @@ def has_chars(input_str, chars):
   Returns:
       True if the input string contains one of the special chars.
   """
-  for char in chars:
-    if char in input_str:
-      return True
-  return False
+  return any(char in input_str for char in chars)
 
 
 def prompt_with_yn_result(msg, default=True):
@@ -1551,7 +1703,7 @@ def strtobool(val):
     return True
   if val.lower() in ('n', 'no', 'f', 'false', 'off', '0'):
     return False
-  raise ValueError('invalid truth value %r' % (val,))
+  raise ValueError(f'invalid truth value {val!r}')
 
 
 def get_android_junit_config_filters(test_config):
@@ -1569,10 +1721,8 @@ def get_android_junit_config_filters(test_config):
   for tag in option_tags:
     name = tag.attrib['name'].strip()
     if name in constants.SUPPORTED_FILTERS:
-      filter_values = filter_dict.get(name, [])
       value = tag.attrib['value'].strip()
-      filter_values.append(value)
-      filter_dict.update({name: filter_values})
+      filter_dict.setdefault(name, []).append(value)
   return filter_dict
 
 
@@ -1616,7 +1766,7 @@ def get_config_device(test_config):
       devices.add(name)
   except ET.ParseError as e:
     colorful_print('Config has invalid format.', constants.RED)
-    colorful_print('File %s : %s' % (test_config, str(e)), constants.YELLOW)
+    colorful_print(f'File {test_config} : {e}', constants.YELLOW)
     sys.exit(ExitCode.CONFIG_INVALID_FORMAT)
   return devices
 
@@ -1650,9 +1800,16 @@ def get_adb_devices():
       A list of devices. e.g.
       ['127.0.0.1:40623', '127.0.0.1:40625']
   """
-  probe_cmd = 'adb devices | egrep -v "^List|^$"||true'
+  probe_cmd = 'adb devices | grep -E -v "^List|^$"||true'
   suts = subprocess.check_output(probe_cmd, shell=True).decode().splitlines()
   return [sut.split('\t')[0] for sut in suts]
+
+
+def are_all_devices_offline():
+  """Check if all ADB devices are offline."""
+  probe_cmd = 'adb devices | grep -E -v "^List|^$"||true'
+  devices = subprocess.check_output(probe_cmd, shell=True).decode().splitlines()
+  return all('offline' in device for device in devices)
 
 
 def get_android_config():
@@ -1666,7 +1823,7 @@ def get_android_config():
   android_config = {}
   for element in raw_config.splitlines():
     if not element.startswith('='):
-      key, value = tuple(element.split('=', 1))
+      key, value = element.split('=', 1)
       android_config.setdefault(key, value)
   return android_config
 
@@ -1796,7 +1953,7 @@ def get_config_preparer_options(test_config, class_name):
   options = {}
   xml_root = ET.parse(test_config).getroot()
   option_tags = xml_root.findall(
-      './/target_preparer[@class="%s"]/option' % class_name
+      f'.//target_preparer[@class="{class_name}"]/option'
   )
   for tag in option_tags:
     name = tag.attrib['name'].strip()
@@ -1819,7 +1976,7 @@ def get_verify_key(tests, extra_args):
   # For example, "ITERATIONS=5 hello_world_test"
   test_commands = tests
   for key, value in extra_args.items():
-    test_commands.append('%s=%s' % (key, str(value)))
+    test_commands.append(f'{key}={value}')
   test_commands.sort()
   return ' '.join(test_commands)
 
@@ -1891,7 +2048,7 @@ def get_prebuilt_sdk_tools_dir():
   """
   build_top = Path(os.environ.get(constants.ANDROID_BUILD_TOP, ''))
   return build_top.joinpath(
-      'prebuilts/sdk/tools/', str(platform.system()).lower(), 'bin'
+      'prebuilts/sdk/tools/', platform.system().lower(), 'bin'
   )
 
 
@@ -1936,17 +2093,13 @@ def get_full_annotation_class_name(module_info, class_name):
   Returns:
       A string of fully qualified class name, empty string otherwise.
   """
-  fullname_re = re.compile(
-      r'import\s+(?P<fqcn>{})(|;)$'.format(class_name), re.I
-  )
-  keyword_re = re.compile(
-      r'import\s+(?P<fqcn>.*\.{})(|;)$'.format(class_name), re.I
-  )
+  fullname_re = re.compile(rf'import\s+(?P<fqcn>{class_name})(|;)$', re.I)
+  keyword_re = re.compile(rf'import\s+(?P<fqcn>.*\.{class_name})(|;)$', re.I)
   build_top = Path(os.environ.get(constants.ANDROID_BUILD_TOP, ''))
   for f in module_info.get(constants.MODULE_SRCS, []):
     full_path = build_top.joinpath(f)
     with open(full_path, 'r', encoding='utf-8') as cache:
-      for line in cache.readlines():
+      for line in cache:
         # Accept full class name.
         match = fullname_re.match(line)
         if match:
@@ -2114,7 +2267,7 @@ def get_manifest_info(manifest: Path) -> Dict[str, Any]:
   manifest_package_re = re.compile(r'[a-z][\w]+(\.[\w]+)*')
   # 1. Must probe 'package' name from the top.
   for item in xml_root.findall('.'):
-    if 'package' in item.attrib.keys():
+    if 'package' in item.attrib:
       pkg = item.attrib.get('package')
       match = manifest_package_re.match(pkg)
       if match:
@@ -2474,3 +2627,103 @@ def _send_build_condition_metrics(
     other_condition = False
   if other_condition:
     send_data(other)
+
+
+def flatten_test_infos(test_infos):
+  """Sort and group test_infos by module_name and sort and group filters
+
+  by class name.
+
+      Example of three test_infos in a set:
+          Module1, {(classA, {})}
+          Module1, {(classB, {Method1})}
+          Module1, {(classB, {Method2}}
+      Becomes a set with one element:
+          Module1, {(ClassA, {}), (ClassB, {Method1, Method2})}
+      Where:
+            Each line is a test_info namedtuple
+            {} = Frozenset
+            () = TestFilter namedtuple
+
+  Args:
+      test_infos: A list of TestInfo namedtuples.
+
+  Returns:
+      A list of TestInfos flattened.
+  """
+  results = []
+  for module, group in sort_and_group(test_infos, lambda x: x.test_name):
+
+    # module is a string, group is a generator of grouped TestInfos.
+    # Module Test, so flatten test_infos:
+    no_filters = False
+    filters = set()
+    test_runner = None
+    test_finder = None
+    build_targets = set()
+    data = {}
+    module_args = []
+    for test_info_i in group:
+      data.update(test_info_i.data)
+      # Extend data with constants.TI_MODULE_ARG instead of
+      # overwriting.
+      module_args.extend(test_info_i.data.get(constants.TI_MODULE_ARG, []))
+      test_runner = test_info_i.test_runner
+      test_finder = test_info_i.test_finder
+      build_targets |= test_info_i.build_targets
+      test_filters = test_info_i.data.get(constants.TI_FILTER)
+      if not test_filters or no_filters:
+        # test_info wants whole module run, so hardcode no filters.
+        no_filters = True
+        filters = set()
+        continue
+      filters |= test_filters
+    if module_args:
+      data[constants.TI_MODULE_ARG] = module_args
+    data[constants.TI_FILTER] = flatten_test_filters(filters)
+    results.append(
+        test_info.TestInfo(
+            test_name=module,
+            test_runner=test_runner,
+            test_finder=test_finder,
+            build_targets=build_targets,
+            data=data,
+        )
+    )
+  return results
+
+
+def flatten_test_filters(filters):
+  """Sort and group test_filters by class_name.
+
+      Example of three test_filters in a frozenset:
+          classA, {}
+          classB, {Method1}
+          classB, {Method2}
+      Becomes a frozenset with these elements:
+          classA, {}
+          classB, {Method1, Method2}
+      Where:
+          Each line is a TestFilter namedtuple
+          {} = Frozenset
+
+  Args:
+      filters: A frozenset of test_filters.
+
+  Returns:
+      A frozenset of test_filters flattened.
+  """
+  results = set()
+  for class_name, group in sort_and_group(filters, lambda x: x.class_name):
+
+    # class_name is a string, group is a generator of TestFilters
+    assert class_name is not None
+    methods = set()
+    for test_filter in group:
+      if not test_filter.methods:
+        # Whole class should be run
+        methods = set()
+        break
+      methods |= test_filter.methods
+    results.add(test_info.TestFilter(class_name, frozenset(methods)))
+  return frozenset(results)

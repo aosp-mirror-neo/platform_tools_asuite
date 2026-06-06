@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Utility functions for atest."""
+
 from __future__ import print_function
 
 import getpass
@@ -193,6 +194,7 @@ class GCPHelper:
         text=True,
         shell=True,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ).stdout.split('"')[1]
 
 
@@ -241,7 +243,7 @@ def do_upload_flow(
     extra_args[constants.BUILD_TARGET] = build_target
     if not os.path.exists(os.path.dirname(constants.TOKEN_FILE_PATH)):
       os.makedirs(os.path.dirname(constants.TOKEN_FILE_PATH))
-    with open(constants.TOKEN_FILE_PATH, 'w') as token_file:
+    with open(constants.TOKEN_FILE_PATH, 'w', encoding='utf-8') as token_file:
       if creds.token_response:
         token_file.write(creds.token_response['access_token'])
       else:

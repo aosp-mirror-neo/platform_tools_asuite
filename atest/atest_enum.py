@@ -18,10 +18,38 @@ from enum import Enum, IntEnum, unique
 
 
 @unique
-class DetectType(IntEnum):
-  """An Enum class for local_detect_event."""
+class ModuleInfoAutoRebuildTriggerStat(IntEnum):
+  """Enum for test find result stat."""
 
-  # Detect type for local_detect_event; next expansion: 60
+  INITIAL_TEST_NOT_FOUND_AUTO_REBUILT_NOT_TRIGGERED = 1
+  INITIAL_TEST_NOT_FOUND_AUTO_REBUILT_TRIGGERED = 2
+  INITIAL_TEST_NOT_FOUND_AUTO_REBUILT_TRIGGERED_STILL_TEST_NOT_FOUND = 3
+  INITIAL_TEST_NOT_FOUND_AUTO_REBUILT_TRIGGERED_AND_TEST_FOUND = 4
+
+
+@unique
+class EarlyDeviceCheckCacheStat(IntEnum):
+  """Enum for early device check cache stat."""
+
+  TEST_INFO_CACHE_HIT = 1
+  MODULE_INFO_CACHE_HIT = 2
+  CACHE_MISS = 3
+
+
+@unique
+class FastRunSupportStat(IntEnum):
+  """Enum for fast run support stat."""
+
+  SUPPORTED_AND_NOT_REQUESTED = 1
+  UNSUPPORTED_AND_NOT_REQUESTED = 2  # Deprecated.
+  SUPPORTED_AND_REQUESTED = 3
+  UNSUPPORTED_AND_REQUESTED = 4
+
+
+@unique
+class DetectType(IntEnum):
+  """Enum for local_detect_event detection types."""
+
   BUG_DETECTED = 0
   ACLOUD_CREATE = 1
   FIND_BUILD = 2
@@ -133,6 +161,22 @@ class DetectType(IntEnum):
   HAS_NO_TEST_RUN_ISSUE = 70
   # Whether no tests are returned with smart test selection
   STS_SELECT_NO_TEST = 71
+  # To indicate if the invocation is using --run-affected-triggers.
+  # Non-zero if the invocation is running via run affected triggers mode.
+  RUN_AFFECTED_TRIGGERS_MODE = 72
+  # Whether all connected devices are offline.
+  DEVICE_OFFLINE = 73
+  # The stat of module info auto rebuild.
+  MODULE_INFO_AUTO_REBUILD_TRIGGER_STAT = 74
+  # The stat of early device check.
+  EARLY_DEVICE_CHECK_CACHE_STAT = 75
+  # Auto remove stale jars and attempt to fix unknown targets.
+  AUTO_REMOVE_STALE_JARS = 76
+  # Whether the test manifest has APK installer as its target preparer
+  HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER = 77
+  # The stat of fast run support.
+  FAST_RUN_SUPPORT_STAT = 78
+  # Next expansion: 79
 
 
 @unique
@@ -165,6 +209,9 @@ class ExitCode(IntEnum):
   OUTSIDE_REPO = 23
   INVALID_CROSS_BRANCH_ARGS = 24
   CROSS_BRANCH_FETCH_FAILURE = 25
+  INVALID_RUN_AFFECTED_TRIGGERS_ARGS = 26
+  DEVICE_OFFLINE = 27
+  FAST_RUN_NOT_SUPPORTED = 28  # deprecated.
   # The code > 100 are reserved for collecting data only, actually the run
   # doesn't finish at the point.
   COLLECT_ONLY_FILE_NOT_FOUND = 101

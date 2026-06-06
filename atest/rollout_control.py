@@ -15,20 +15,53 @@
 
 """Rollout control for Atest features."""
 
+import datetime
+import enum
 import functools
 import getpass
 import hashlib
 import importlib.resources
 import logging
 import os
+import pathlib
+import typing
 from atest import atest_enum
 from atest import atest_utils
+from atest import constants
 from atest.metrics import metrics
+
+_ENABLED_VALUES = {'true', '1'}
+
+
+@enum.unique
+class _RandomizationType(enum.Enum):
+  """The type of random selection for the feature rollout control."""
+
+  # Deterministic by user, i.e. same user always gets the same enablement.
+  BY_USER = enum.auto()
+  # Deterministic by user and day, i.e. same user gets same enablement on the same day.
+  BY_USER_DAILY = enum.auto()
+  # Randomized based on the atest run_id, applicable to all features uniformly per run.
+  BY_RUN_ID = enum.auto()
 
 
 @functools.cache
-def _get_project_owners() -> list[str]:
+def _get_atest_owners() -> list[str]:
   """Returns the owners of the feature."""
+
+  def read_owners_from_source(filename: str):
+    build_top = pathlib.Path(os.environ.get(constants.ANDROID_BUILD_TOP, ''))
+    if not build_top or not build_top.exists():
+      return []
+    path = build_top / 'tools' / 'asuite' / 'atest' / 'OWNERS'
+    if not path.exists():
+      return []
+    try:
+      return path.read_text(encoding='utf-8').splitlines()
+    except Exception as e:
+      logging.debug(e)
+      return []
+
   owners = []
   try:
     with importlib.resources.as_file(
@@ -36,14 +69,18 @@ def _get_project_owners() -> list[str]:
     ) as version_file_path:
       owners.extend(version_file_path.read_text(encoding='utf-8').splitlines())
   except (ModuleNotFoundError, FileNotFoundError) as e:
-    logging.error(e)
+    logging.debug(e)
+    owners.extend(read_owners_from_source('OWNERS'))
+
   try:
     with importlib.resources.as_file(
         importlib.resources.files('atest').joinpath('OWNERS_ADTE_TEAM')
     ) as version_file_path:
       owners.extend(version_file_path.read_text(encoding='utf-8').splitlines())
   except (ModuleNotFoundError, FileNotFoundError) as e:
-    logging.error(e)
+    logging.debug(e)
+    owners.extend(read_owners_from_source('OWNERS_ADTE_TEAM'))
+
   return [line.split('@')[0] for line in owners if '@google.com' in line]
 
 
@@ -55,9 +92,11 @@ class RolloutControlledFeature:
       name: str,
       rollout_percentage: float,
       env_control_flag: str,
-      feature_id: int = None,
+      feature_id: int | None = None,
       owners: list[str] | None = None,
       print_message: str | None = None,
+      randomization_type: _RandomizationType = _RandomizationType.BY_USER,
+      disabled_condition: typing.Callable[[], bool] | None = None,
   ):
     """Initializes the object.
 
@@ -74,24 +113,31 @@ class RolloutControlledFeature:
           feature will be read from OWNERS file.
         print_message: The message to print to the console when the feature is
           enabled for the user.
+        randomization_type: The type of random selection for the feature rollout
+          control.
+        disabled_condition: An optional callable that, when evaluating to True,
+          disables the feature by default. This is still overridden by
+          explicitly setting the environment control flag.
     """
     if rollout_percentage < 0 or rollout_percentage > 100:
       raise ValueError(
-          'Rollout percentage must be in [0, 100]. Got %s instead.'
-          % rollout_percentage
+          f'Rollout percentage must be in [0, 100]. Got {rollout_percentage}'
+          ' instead.'
       )
     if feature_id is not None and feature_id <= 0:
       raise ValueError(
-          'Feature ID must be a positive integer. Got %s instead.' % feature_id
+          f'Feature ID must be a positive integer. Got {feature_id} instead.'
       )
     if owners is None:
-      owners = _get_project_owners()
+      owners = _get_atest_owners()
     self._name = name
     self._rollout_percentage = rollout_percentage
     self._env_control_flag = env_control_flag
     self._feature_id = feature_id
     self._owners = owners
     self._print_message = print_message
+    self._randomization_type = randomization_type
+    self._disabled_condition = disabled_condition
 
   def _check_env_control_flag(self) -> bool | None:
     """Checks the environment variable to override the feature enablement.
@@ -99,9 +145,10 @@ class RolloutControlledFeature:
     Returns:
         True if the feature is enabled, False if disabled, None if not set.
     """
-    if self._env_control_flag not in os.environ:
+    flag_value = os.getenv(self._env_control_flag)
+    if flag_value is None:
       return None
-    return os.environ[self._env_control_flag] in ('TRUE', 'True', 'true', '1')
+    return flag_value.lower() in _ENABLED_VALUES
 
   def _is_enabled_for_user(self, username: str | None) -> bool:
     """Checks whether the feature is enabled for the user.
@@ -121,8 +168,8 @@ class RolloutControlledFeature:
 
     if not username:
       logging.debug(
-          'Unable to determine the username. Disabling the feature %s.',
-          self._name,
+          'Unable to determine the username. Disabling the feature'
+          f' {self._name}.'
       )
       return False
 
@@ -130,7 +177,16 @@ class RolloutControlledFeature:
       return True
 
     hash_object = hashlib.sha256()
-    hash_object.update((username + ' ' + self._name).encode('utf-8'))
+
+    if self._randomization_type == _RandomizationType.BY_RUN_ID:
+      hash_object.update(f'{metrics.get_run_id()} {self._name}'.encode('utf-8'))
+    else:
+      hash_object.update(f'{username} {self._name}'.encode('utf-8'))
+      if self._randomization_type == _RandomizationType.BY_USER_DAILY:
+        hash_object.update(
+            f' {datetime.date.today().isoformat()}'.encode('utf-8')
+        )
+
     return int(hash_object.hexdigest(), 16) % 100 < self._rollout_percentage
 
   @functools.cache
@@ -153,13 +209,21 @@ class RolloutControlledFeature:
           self._env_control_flag,
       )
       if self._feature_id:
+        feature_result = (
+            self._feature_id if override_flag_value else -self._feature_id
+        )
         metrics.LocalDetectEvent(
             detect_type=atest_enum.DetectType.ROLLOUT_CONTROLLED_FEATURE_ID_OVERRIDE,
-            result=self._feature_id
-            if override_flag_value
-            else -self._feature_id,
+            result=feature_result,
         )
       return override_flag_value
+
+    if self._disabled_condition and self._disabled_condition():
+      logging.debug(
+          'Feature %s is disabled because disabled condition was met.',
+          self._name,
+      )
+      return False
 
     is_enabled = self._is_enabled_for_user(username)
 
@@ -187,14 +251,8 @@ rolling_tf_subprocess_output = RolloutControlledFeature(
     rollout_percentage=100,
     env_control_flag='ROLLING_TF_SUBPROCESS_OUTPUT',
     feature_id=2,
-    print_message=(
-        atest_utils.mark_magenta(
-            'Rolling subprocess output feature is enabled.'
-            ' Note that b/407065783 may cause test results to only appear'
-            ' after all tests have finished, and it is unrelated to this'
-            ' feature.'
-        )
-    ),
+    print_message='Rolling subprocess output feature is enabled.',
+    disabled_condition=lambda: os.getenv('TERM_PROGRAM') == 'cider',
 )
 
 tf_preparer_incremental_setup = RolloutControlledFeature(
@@ -202,9 +260,55 @@ tf_preparer_incremental_setup = RolloutControlledFeature(
     rollout_percentage=100,
     env_control_flag='TF_PREPARER_INCREMENTAL_SETUP',
     feature_id=3,
-    print_message=(
-        atest_utils.mark_magenta(
-            'Incremental APK installation is enabled (b/381900378).'
-        )
+)
+
+atest_indexing_parallelization = RolloutControlledFeature(
+    name='Atest indexing parallelization',
+    rollout_percentage=5,
+    env_control_flag='ATEST_INDEXING_PARALLEL',
+    feature_id=4,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+)
+
+# TODO: b/462794425 - Tracking bug for AtestExecutionPlanSuiteRunner feature.
+use_atest_execution_plan_suite_runner = RolloutControlledFeature(
+    name=(
+        'Use TF AtestExecutionPlanSuiteRunner when running TestExecutionPlans.'
     ),
+    owners=['navil@google.com'],
+    rollout_percentage=0,
+    env_control_flag='USE_ATEST_EXECUTION_PLAN_SUITE_RUNNER',
+    feature_id=5,
+    print_message='Running tests using ExecutionPlanSuiteRunner.',
+)
+
+auto_rebuild_module_info = RolloutControlledFeature(
+    name='Auto rebuild module info',
+    rollout_percentage=1,
+    env_control_flag='AUTO_REBUILD_MODULE_INFO',
+    feature_id=6,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+)
+
+early_device_check = RolloutControlledFeature(
+    name='Early device check',
+    rollout_percentage=100,
+    env_control_flag='EARLY_DEVICE_CHECK',
+    feature_id=7,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+)
+
+background_result_upload = RolloutControlledFeature(
+    name='Background result upload',
+    owners=['asaidak@google.com'] + _get_atest_owners(),
+    rollout_percentage=100,
+    env_control_flag='BACKGROUND_RESULT_UPLOAD',
+    feature_id=8,
+)
+
+fast_run_banner_display = RolloutControlledFeature(
+    name='Fast run banner display',
+    rollout_percentage=100,
+    env_control_flag='FAST_RUN_BANNER_DISPLAY',
+    feature_id=9,
 )
