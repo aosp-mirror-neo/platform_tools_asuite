@@ -58,7 +58,9 @@ class AtestUnittests(unittest.TestCase):
 
     for name, return_value, expected in test_cases:
       with self.subTest(name=name):
-        mock_env_get.return_value = return_value
+        mock_env_get.side_effect = lambda key, default=None, val=return_value: (
+            val if val is not None else default
+        )
         self.assertEqual(
             bool(atest_main._missing_environment_variables()), expected
         )
