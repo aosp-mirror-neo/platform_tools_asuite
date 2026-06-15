@@ -808,10 +808,7 @@ def is_test_mapping(args):
 
 def is_atty_terminal() -> bool:
   """Check if the current process is running in a TTY."""
-  return (
-      os.environ.get('TERM') != 'dumb'
-      and getattr(_original_sys_stdout, 'isatty', lambda: False)()
-  )
+  return getattr(_original_sys_stdout, 'isatty', lambda: False)()
 
 
 def is_agentic_invocation() -> bool:
@@ -832,18 +829,6 @@ def _has_colors(stream):
   Returns:
       True if the file stream can interpreter the ANSI color code.
   """
-  # Mimic Soong's behavior for explicitly specifying color output.
-  # Sources: build/soong/cmd/soong_ui/main.go, build/soong/android/config.go
-  value = os.environ.get('SOONG_UI_ANSI_OUTPUT', '').lower()
-  if value in ('1', 'y', 'yes', 'on', 'true'):
-    return True
-  if value in ('0', 'n', 'no', 'off', 'false'):
-    return False
-
-  # Assume otherwise that explicitly dumb terminals can't support colors.
-  if os.environ.get('TERM') == 'dumb':
-    return False
-
   # Following from Python cookbook, #475186
   # Auto color only on TTYs
   # curses.tigetnum() cannot be used for telling supported color numbers
