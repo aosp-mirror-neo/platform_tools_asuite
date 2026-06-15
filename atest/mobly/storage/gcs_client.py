@@ -2,6 +2,8 @@ import logging
 import pathlib
 import subprocess
 
+from atest import atest_utils
+
 
 class GcsClient:
   """A class for uploading local files to a GCS bucket."""
@@ -31,10 +33,11 @@ class GcsClient:
           text=True,
       )
     except FileNotFoundError as e:
-      print(f"Error: {e}, Please ensure google-cloud-cli is installed.")
+      print(atest_utils.mark_red(
+          f"Error: {e}, Please ensure google-cloud-cli is installed."))
       logging.error(e)
     except subprocess.CalledProcessError as e:
-      print(e.stderr)
+      print(atest_utils.mark_red(e.stderr))
       logging.error(e.stderr)
     else:
       logging.info("Successfully uploaded %d files.", len(gcs_filepaths))
