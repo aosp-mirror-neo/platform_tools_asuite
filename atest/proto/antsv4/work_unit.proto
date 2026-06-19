@@ -1,0 +1,69 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+import "atest/proto/antsv4/aconfig_flags.proto";
+import "atest/proto/antsv4/ants_common.proto";
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "WorkUnitProto";
+option java_multiple_files = true;
+service WorkUnitService {
+  rpc Get(WorkUnitGetRequest) returns (WorkUnit);
+  rpc Insert(WorkUnitInsertRequest) returns (WorkUnit);
+  rpc List(WorkUnitListRequest) returns (WorkUnitListResponse);
+  rpc Patch(WorkUnitPatchRequest) returns (WorkUnit);
+  rpc Update(WorkUnitUpdateRequest) returns (WorkUnit);
+}
+message WorkUnitGetRequest {
+  optional string resource_id = 1008 ;
+}
+message WorkUnitInsertRequest {
+  optional WorkUnit body = 100 ;
+}
+message WorkUnitListRequest {
+  optional string invocation_id = 2;
+  optional string workunit_id = 3;
+  optional string parent_id = 4;
+  optional SchedulerState state = 5;
+  optional int64 start_creation_timestamp = 6 ;
+  optional int64 end_creation_timestamp = 7 ;
+  reserved 8, 11;
+  repeated string properties = 9;
+  optional string type = 10;
+  optional int64 read_timestamp = 12;
+  optional uint32 max_results = 100;
+  optional string page_token = 101;
+}
+message WorkUnitListResponse {
+  optional string next_page_token = 101;
+  reserved 102;
+  repeated WorkUnit work_units = 1007;
+}
+message WorkUnitPatchRequest {
+  optional string resource_id = 1 ;
+  optional WorkUnit body = 100;
+}
+message WorkUnitUpdateRequest {
+  optional WorkUnit body = 100 ;
+  reserved 1008;
+}
+message WorkUnit {
+  string invocation_id = 4;
+  string id = 2;
+  string parent_id = 3;
+  string name = 1;
+  string type = 12;
+  Timing timing = 5;
+  repeated Property properties = 6;
+  repeated string labels = 7;
+  int32 shard_count = 13;
+  int32 run_count = 14;
+  int32 child_shard_number = 15;
+  int32 child_run_number = 16;
+  int32 child_attempt_number = 17;
+  SchedulerState state = 8;
+  DebugInfo debug_info = 9;
+  ModuleInfo module_info = 18;
+  string revision = 10;
+  Metrics metrics = 11 [deprecated = true];
+  SkippedReason skipped_reason = 19;
+  AconfigFlags aconfig_flag_overrides = 20;
+}

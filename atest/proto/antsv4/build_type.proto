@@ -1,0 +1,14 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "BuildTypeProto";
+option java_multiple_files = true;
+enum BuildType {
+  BUILD_TYPE_UNSPECIFIED = 0;
+  BUILD_TYPE_SUBMITTED = 1;
+  BUILD_TYPE_PENDING = 2;
+  BUILD_TYPE_EXTERNAL = 3;
+  BUILD_TYPE_TRAIN = 4;
+  BUILD_TYPE_LOCAL = 5;
+  BUILD_TYPE_SHADOW = 6;
+}
