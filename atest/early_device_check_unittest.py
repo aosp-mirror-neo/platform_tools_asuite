@@ -201,6 +201,65 @@ class EarlyDeviceCheckUnittests(unittest.TestCase):
     self.assertIsNone(early_device_check.perform_early_device_check(args, True))
     mock_get_product_out.assert_called_once_with('module-info.json')
 
+  @mock.patch.object(atest_utils, 'get_adb_devices', return_value=[])
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=False)
+  @mock.patch.object(early_device_check, '_prompt_y_to_proceed', return_value=True)
+  @mock.patch.object(early_device_check, '_handle_no_device_error')
+  def test_validate_adb_devices_non_agent_proceeds(
+      self, mock_handle_error, mock_prompt, _mock_agent, _mock_get_devices
+  ):
+    """Tests that non-agent mode proceeds when user answers yes."""
+    args = atest_main._parse_args(argv=[])
+    tinfo = test_info.TestInfo('test_name', 'runner', set())
+
+    self.assertTrue(
+        early_device_check.validate_adb_devices(
+            args, [tinfo], stage=early_device_check.DeviceCheckStage.PRE_TEST
+        )
+    )
+    mock_prompt.assert_called_once()
+    mock_handle_error.assert_not_called()
+
+  @mock.patch.object(atest_utils, 'get_adb_devices', return_value=[])
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=False)
+  @mock.patch.object(early_device_check, '_prompt_y_to_proceed', return_value=False)
+  @mock.patch.object(early_device_check, '_handle_no_device_error', side_effect=SystemExit)
+  def test_validate_adb_devices_non_agent_exits(
+      self, mock_handle_error, mock_prompt, _mock_agent, _mock_get_devices
+  ):
+    """Tests that non-agent mode exits when user answers no."""
+    args = atest_main._parse_args(argv=[])
+    tinfo = test_info.TestInfo('test_name', 'runner', set())
+
+    with self.assertRaises(SystemExit):
+      early_device_check.validate_adb_devices(
+          args, [tinfo], stage=early_device_check.DeviceCheckStage.PRE_TEST
+      )
+    mock_prompt.assert_called_once()
+    mock_handle_error.assert_called_once_with(
+        mock.ANY, early_device_check.ExitCode.DEVICE_NOT_FOUND
+    )
+
+  @mock.patch.object(atest_utils, 'get_adb_devices', return_value=[])
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  @mock.patch.object(early_device_check, '_prompt_y_to_proceed')
+  @mock.patch.object(early_device_check, '_handle_no_device_error', side_effect=SystemExit)
+  def test_validate_adb_devices_agent_fail_fast(
+      self, mock_handle_error, mock_prompt, _mock_agent, _mock_get_devices
+  ):
+    """Tests that agent mode fails fast without prompting."""
+    args = atest_main._parse_args(argv=[])
+    tinfo = test_info.TestInfo('test_name', 'runner', set())
+
+    with self.assertRaises(SystemExit):
+      early_device_check.validate_adb_devices(
+          args, [tinfo], stage=early_device_check.DeviceCheckStage.PRE_TEST
+      )
+    mock_prompt.assert_not_called()
+    mock_handle_error.assert_called_once_with(
+        mock.ANY, early_device_check.ExitCode.DEVICE_NOT_FOUND
+    )
+
 
 if __name__ == '__main__':
   unittest.main()
