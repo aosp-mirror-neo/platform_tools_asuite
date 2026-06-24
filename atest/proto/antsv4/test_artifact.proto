@@ -1,0 +1,117 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "TestArtifactProto";
+option java_multiple_files = true;
+service TestArtifactService {
+  rpc CopyTo(TestArtifactCopyToRequest) returns (TestArtifactCopyToResponse);
+  rpc Get(TestArtifactGetRequest) returns (BuildArtifactMetadata);
+  rpc GetDownloadUrl(TestArtifactGetDownloadUrlRequest)
+      returns (TestArtifactGetDownloadUrlResponse);
+  rpc GetUploadUrl(TestArtifactGetUploadUrlRequest)
+      returns (TestArtifactGetUploadUrlResponse);
+  rpc Clone(TestArtifactCloneRequest) returns (BuildArtifactMetadata);
+  rpc List(TestArtifactListRequest) returns (TestArtifactListResponse);
+  rpc Update(TestArtifactUpdateRequest) returns (BuildArtifactMetadata);
+}
+message TestArtifactCopyToRequest {
+  optional string artifact_name = 6 ;
+  optional string destination_bucket = 7 ;
+  optional string destination_path = 8 ;
+  optional string invocation_id = 9 ;
+  optional string work_unit_id = 10;
+  optional string result_id = 11;
+}
+message TestArtifactGetDownloadUrlRequest {
+  optional string invocation_id = 6;
+  optional string work_unit_id = 7;
+  optional string result_id = 8;
+  optional string resource_id = 9;
+}
+message TestArtifactGetUploadUrlRequest {
+  optional string invocation_id = 1;
+  optional string work_unit_id = 2;
+  optional string result_id = 3;
+  optional string resource_id = 4 ;
+}
+message TestArtifactCloneRequest {
+  optional string invocation_id = 1;
+  optional string work_unit_id = 2;
+  optional string result_id = 3;
+  optional string resource_id = 4 ;
+  optional string upload_token = 5 ;
+  optional string google_file_pointer = 6 ;
+  optional BuildArtifactMetadata body = 7;
+}
+message TestArtifactGetRequest {
+  optional string invocation_id = 6;
+  optional string work_unit_id = 7;
+  optional string result_id = 8;
+  optional string resource_id = 1008 ;
+}
+message TestArtifactListRequest {
+  message AssociationTypeWrapper {
+    enum AssociationType {
+      UNSPECIFIED = 0;
+      TEST_RESULT = 1;
+      WORK_UNIT = 2;
+    }
+  }
+  optional string invocation_id = 7;
+  optional string work_unit_id = 8;
+  optional string result_id = 9;
+  optional AssociationTypeWrapper.AssociationType association_type = 10;
+  optional string artifact_type = 11;
+  optional uint32 max_results = 600;
+  optional string page_token = 601;
+}
+message TestArtifactUpdateRequest {
+  reserved 100;
+  reserved "body";
+  optional string invocation_id = 8;
+  optional string work_unit_id = 9;
+  optional string result_id = 10;
+  optional string google_file_pointer = 11;
+  optional int64 legacy_test_result_id = 12;
+  optional string resource_id = 1008 ;
+}
+message TestArtifactCopyToResponse {
+  optional string destination_bucket = 101;
+  optional string destination_path = 102;
+}
+message TestArtifactGetDownloadUrlResponse {
+  optional string signed_url = 1;
+}
+message TestArtifactGetUploadUrlResponse {
+  optional string signed_url = 1;
+  optional string upload_token = 2;
+}
+message TestArtifactListResponse {
+  optional string next_page_token = 101;
+  optional string previous_page_token = 102;
+  repeated BuildArtifactMetadata test_artifacts = 1007
+      [json_name = "test_artifacts"];
+}
+message BuildArtifactMetadata {
+  optional string name = 1;
+  optional int64 size = 2;
+  optional int64 last_modified_time = 3;
+  optional string md5 = 4;
+  optional string content_type = 5;
+  optional string revision = 6;
+  optional int64 creation_time = 7;
+  optional fixed32 crc32 = 8;
+  optional string artifact_type = 9;
+  optional string invocation_id = 10;
+  optional string work_unit_id = 11;
+  optional string test_result_id = 12;
+  optional string storage_path = 13;
+  optional string google_file_pointer = 14;
+  repeated ArchiveEntry archive_entries = 15;
+}
+message ArchiveEntry {
+  optional string path = 1;
+  optional int64 size = 2;
+  optional string content_type = 3;
+  optional string artifact_type = 4;
+}
