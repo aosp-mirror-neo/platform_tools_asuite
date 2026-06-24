@@ -123,6 +123,8 @@ def validate_adb_devices(
 
       if stage == DeviceCheckStage.PRE_TEST:
         atest_utils.colorful_print(f'\nWARNING: {err_msg}', constants.RED)
+        if atest_utils.is_agentic_invocation():
+          _handle_no_device_error(err_msg, exit_code)
         prompt_msg = '\nPress "y" to proceed anyway, any other key to exit: '
         if not _prompt_y_to_proceed(
             atest_utils.colorize(prompt_msg, constants.YELLOW)
