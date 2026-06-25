@@ -1,0 +1,28 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "AconfigFlagsProto";
+option java_multiple_files = true;
+enum FlagState {
+  FLAG_STATE_UNSPECIFIED = 0;
+  FLAG_STATE_ENABLED = 1;
+  FLAG_STATE_DISABLED = 2;
+}
+enum FlagPermission {
+  FLAG_PERMISSION_UNSPECIFIED = 0;
+  FLAG_PERMISSION_READ_ONLY = 1;
+  FLAG_PERMISSION_READ_WRITE = 2;
+}
+message AconfigFlag {
+  optional string flag_package = 1 ;
+  optional string flag_name = 2;
+  optional string flag_namespace = 3;
+  optional FlagState state = 4;
+  optional FlagPermission permission = 5;
+  optional string description = 6;
+  optional string bug = 7;
+}
+message AconfigFlags {
+  repeated AconfigFlag aconfig_flags = 1
+      ;
+}

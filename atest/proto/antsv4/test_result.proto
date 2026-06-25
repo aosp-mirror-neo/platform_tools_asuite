@@ -1,0 +1,123 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+import "atest/proto/antsv4/aconfig_flags.proto";
+import "atest/proto/antsv4/build_type.proto";
+import "atest/proto/antsv4/ants_common.proto";
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "TestResultProto";
+option java_multiple_files = true;
+service TestResultService {
+  rpc BatchInsert(TestResultBatchInsertRequest)
+      returns (TestResultBatchInsertResponse);
+  rpc BulkInsert(TestResultBulkInsertRequest)
+      returns (TestResultBulkInsertResponse);
+  rpc Get(TestResultGetRequest) returns (TestResult);
+  rpc Insert(TestResultInsertRequest) returns (TestResult);
+  rpc List(TestResultListRequest) returns (TestResultListResponse);
+  rpc Update(TestResultUpdateRequest) returns (TestResult);
+}
+message TestResultBatchInsertRequest {
+  optional string invocation_id = 1 ;
+  optional TestResultBatchInsertRequestBody body = 100 ;
+}
+message TestResultBatchInsertRequestBody {
+  repeated BatchInsertEntry test_results = 2;
+  optional int32 insert_batch_size = 3;
+}
+message BatchInsertEntry {
+  optional int32 token = 1;
+  optional TestResult test_result = 2;
+}
+message TestResultBatchInsertResponse {
+  repeated BatchInsertEntry test_results = 1;
+  repeated BatchInsertError insert_errors = 2;
+}
+message BatchInsertError {
+  optional int32 token = 1;
+  optional int32 error_code = 2;
+  optional string error_message = 3;
+}
+message TestResultBulkInsertRequest {
+  optional string invocation_id = 1 ;
+  optional TestResultBulkInsertRequestBody body = 100 ;
+}
+message TestResultBulkInsertRequestBody {
+  repeated TestResult test_results = 2;
+}
+message TestResultBulkInsertResponse {
+  repeated TestResult test_results = 1;
+}
+message TestResultGetRequest {
+  optional string test_result_id = 5 ;
+  reserved 1008;
+  reserved "resource_id";
+}
+message TestResultInsertRequest {
+  optional TestResult body = 100 ;
+}
+message TestResultListRequest {
+  optional BuildType build_type = 1;
+  optional string build_id = 2;
+  optional string target = 3;
+  optional string branch = 6;
+  optional string build_provider = 7;
+  optional string start_build_id = 8;
+  optional string end_build_id = 9;
+  optional string invocation_id = 12;
+  optional string workunit_id = 13;
+  optional string test_result_id = 14 ;
+  optional TestStatus test_status = 15;
+  optional string module = 16;
+  optional string test_package = 17;
+  optional string test_class = 18;
+  optional string test_method = 19;
+  optional int64 start_creation_timestamp = 20 ;
+  optional int64 end_creation_timestamp = 21 ;
+  repeated string properties = 22 [deprecated = true];
+  optional AggregationLevel aggregation_level = 23;
+  optional string test_name = 24;
+  optional string test_definition_id = 25;
+  optional string test_identifier_id = 26;
+  repeated string invocation_ids = 27;
+  repeated TestStatus test_statuses = 28;
+  optional bool flaky = 29;
+  optional bool enforce_consistency = 30;
+  optional int64 read_timestamp = 31;
+  optional uint32 max_results = 500;
+  optional string page_token = 501;
+}
+message TestResultListResponse {
+  optional string next_page_token = 101;
+  optional string previous_page_token = 102;
+  repeated TestResult test_results = 1007;
+}
+message TestResultUpdateRequest {
+  optional string test_result_id = 5 ;
+  optional TestResult body = 100 ;
+  reserved 1008;
+  reserved "resource_id";
+}
+message TestResult {
+  optional string revision = 4;
+  optional string test_result_id = 14;
+  optional string work_unit_id = 15;
+  optional string invocation_id = 16;
+  optional TestIdentifier test_identifier = 17;
+  optional TestStatus test_status = 18;
+  optional DebugInfo debug_info = 19;
+  repeated Property properties = 20;
+  optional string url = 22;
+  optional Metrics metrics = 23;
+  optional Timing timing = 24;
+  optional int32 attempt_number = 25;
+  optional int32 run_number = 26;
+  optional AggregationDetail aggregation_detail = 27;
+  optional BuildDescriptor primary_build_info = 28;
+  optional string test_identifier_id = 29;
+  optional string test_definition_id = 30;
+  optional int64 flaky_test_cases = 31;
+  optional int32 flaky_modules = 33;
+  optional string parent_test_identifier_id = 32;
+  optional SkippedReason skipped_reason = 34;
+  optional AconfigFlags aconfig_flag_overrides = 35;
+}

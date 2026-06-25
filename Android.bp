@@ -21,6 +21,7 @@ python_library_host {
     name: "asuite_proto",
     srcs: [
         "atest/proto/*.proto",
+        "atest/proto/antsv4/*.proto",
     ],
     proto: {
         canonical_path_from_root: false,
@@ -31,6 +32,7 @@ java_library_host {
     name: "asuite_proto_java",
     srcs: [
         "atest/proto/*.proto",
+        "atest/proto/antsv4/*.proto",
     ],
     proto: {
         type: "full",
@@ -45,6 +47,7 @@ java_library_host {
     name: "asuite_proto_java_lite",
     srcs: [
         "atest/proto/*.proto",
+        "atest/proto/antsv4/*.proto",
     ],
     proto: {
         type: "lite",

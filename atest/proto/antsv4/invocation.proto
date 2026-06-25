@@ -1,0 +1,85 @@
+syntax = "proto3";
+package google.internal.android.testresults.ants.v4;
+import "atest/proto/antsv4/acl_common.proto";
+import "atest/proto/antsv4/aconfig_flags.proto";
+import "atest/proto/antsv4/build_type.proto";
+import "atest/proto/antsv4/ants_common.proto";
+option java_package = "com.android.atest.ants.v4";
+option java_outer_classname = "InvocationProto";
+option java_multiple_files = true;
+service InvocationService {
+  rpc Get(InvocationGetRequest) returns (Invocation);
+  rpc Insert(InvocationInsertRequest) returns (Invocation);
+  rpc List(InvocationListRequest) returns (InvocationListResponse);
+  rpc Patch(InvocationPatchRequest) returns (Invocation);
+  rpc Update(InvocationUpdateRequest) returns (Invocation);
+}
+message InvocationGetRequest {
+  optional string resource_id = 1008 ;
+}
+message InvocationInsertRequest {
+  optional Invocation body = 100 ;
+  reserved 700, 701, 702;
+  reserved "namespace", "name", "relation";
+  optional AclReference reader_acl_reference = 703;
+}
+message InvocationListRequest {
+  optional string invocation_id = 2;
+  optional BuildType build_type = 3;
+  optional string build_id = 4;
+  optional string target_name = 5;
+  optional string branch = 6;
+  optional string build_provider = 7;
+  optional string test_name = 8;
+  optional string start_build_id = 9;
+  optional string end_build_id = 10;
+  optional int64 start_creation_timestamp = 11 ;
+  optional int64 end_creation_timestamp = 12 ;
+  optional string runner = 13;
+  optional string trigger = 14;
+  optional string user = 15;
+  optional string scheduler_type = 16;
+  optional SchedulerState state = 17;
+  repeated string properties = 18;
+  repeated string labels = 19;
+  optional string test_definition_id = 21;
+  optional int64 read_timestamp = 22;
+  optional uint32 max_results = 100;
+  optional string page_token = 101;
+}
+message InvocationListResponse {
+  optional string next_page_token = 101;
+  optional string previous_page_token = 102;
+  repeated Invocation invocations = 1007;
+}
+message InvocationPatchRequest {
+  optional string resource_id = 1 ;
+  optional Invocation body = 100;
+}
+message InvocationUpdateRequest {
+  optional Invocation body = 100 ;
+  reserved 700, 701, 702;
+  reserved "namespace", "name", "relation";
+  optional AclReference reader_acl_reference = 703;
+  optional string resource_id = 1008 ;
+}
+message Invocation {
+  string invocation_id = 1;
+  SchedulerState scheduler_state = 2;
+  TestDefinition test = 3;
+  string test_definition_id = 16;
+  repeated Property properties = 4;
+  repeated string test_labels = 5;
+  BuildDescriptor primary_build = 6;
+  repeated BuildDescriptor extra_builds = 7;
+  Timing timing = 8;
+  string runner = 9;
+  string scheduler = 10;
+  string summary = 11;
+  string trigger = 12;
+  repeated string users = 13;
+  repeated string tags = 15;
+  string revision = 14;
+  AggregationStatus aggregation_status = 17;
+  AconfigFlags aconfig_flag_overrides = 18;
+}

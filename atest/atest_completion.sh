@@ -144,7 +144,7 @@ _atest() {
             # Use grep instead of compgen -W because compgen -W is very slow. It takes
             # ~0.7 seconds for compgen to read the all_modules.txt file.
             # TODO(b/256228056) This fails if $cur has special characters in it
-            COMPREPLY=($(ls | grep "^$cur"; grep "^$cur" $ANDROID_PRODUCT_OUT/all_modules.txt 2>/dev/null))
+            COMPREPLY=($(ls | grep "^$cur"; LC_ALL=C grep -i "^$cur" $ANDROID_PRODUCT_OUT/all_modules.txt 2>/dev/null))
             ;;
     esac
 
