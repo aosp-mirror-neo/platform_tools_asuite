@@ -6,20 +6,20 @@ use crate::metrics;
 use crate::progress;
 use crate::restart_chooser;
 use crate::tracking::Config;
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use fingerprint::{DiffMode, FileMetadata};
 use itertools::Itertools;
 use metrics::MetricSender;
 use rayon::prelude::*;
 use regex::Regex;
 use restart_chooser::RestartChooser;
-use tracing::{debug, Level};
+use tracing::{Level, debug};
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::fs::File;
-use std::io::{stdin, Write};
+use std::io::{Write, stdin};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -203,6 +203,12 @@ pub fn adevice(
     // bits before we change this to UsePermissions.
     let diff_mode = fingerprint::DiffMode::IgnorePermissions;
 
+    let target_build_variant = std::env::var("TARGET_BUILD_VARIANT").ok();
+    let max_changes = match &cli.command {
+        cli::Commands::Status => None,
+        _ => Some(cli.global_options.max_allowed_changes),
+    };
+    let is_clean = matches!(cli.command, cli::Commands::Clean { .. });
     let commands = &get_update_commands(
         &device_tree,
         &host_tree,
@@ -213,6 +219,9 @@ pub fn adevice(
         &partition_paths,
         cli.global_options.force,
         cli.global_options.quiet,
+        max_changes,
+        is_clean,
+        target_build_variant.as_deref(),
         stdout,
     )?;
     progress::stop();
@@ -223,15 +232,11 @@ pub fn adevice(
         }
     }
 
-    let max_changes = cli.global_options.max_allowed_changes;
     if matches!(cli.command, cli::Commands::Clean { .. }) {
         let deletes = &commands.deletes;
         if deletes.is_empty() {
             println!("   Nothing to clean.");
             return Ok(());
-        }
-        if deletes.len() > max_changes {
-            bail!("There are {} files to be deleted which exceeds the configured limit of {}.\n  It is recommended that you reimage your device instead.  For small increases in the limit, you can run `adevice clean --max-allowed-changes={}.", deletes.len(), max_changes, deletes.len());
         }
         if matches!(cli.command, cli::Commands::Clean { force } if !force) {
             println!(
@@ -259,9 +264,6 @@ pub fn adevice(
         let all_cmds: HashMap<PathBuf, commands::AdbCommand> =
             commands.upserts.clone().into_iter().chain(commands.deletes.clone()).collect();
 
-        if all_cmds.len() > max_changes {
-            bail!("There are {} files out of date on the device, which exceeds the configured limit of {}.\n  It is recommended to reimage your device.  For small increases in the limit, you can run `adevice update --max-allowed-changes={}.", all_cmds.len(), max_changes, all_cmds.len());
-        }
         writeln!(stdout, "\n * Updating {} files on device.", all_cmds.len())?;
 
         let changed_files = all_cmds.iter().map(|cmd| format!("{:?}", cmd.1.file)).collect();
@@ -287,14 +289,19 @@ pub fn adevice(
             if let Err(problem) = update_result {
                 if retry == 1 {
                     println!("\n\n");
-                    bail!("  !! Error.  Unable to push to device event after remount/reboot.\n  !! ADB command error: {:?}", problem);
+                    bail!(
+                        "  !! Error.  Unable to push to device event after remount/reboot.\n  !! ADB command error: {:?}",
+                        problem
+                    );
                 }
                 // TODO(rbraunstein): Avoid string checks. Either check mounts directly for this case
                 // or return json with the error message and code from adevice_fingerprint.
 
                 if problem.root_cause().to_string().contains("Read-only file system") {
                     println!(" * The device has a read-only file system.  ");
-                    println!("   After a fresh image, the device needs an extra `remount` and `reboot` to adb push files.");
+                    println!(
+                        "   After a fresh image, the device needs an extra `remount` and `reboot` to adb push files."
+                    );
                     println!("   Performing remount and reboot.");
                     println!();
                 }
@@ -308,9 +315,27 @@ pub fn adevice(
     Ok(())
 }
 
+fn check_file_limit(count: usize, limit: usize, is_clean: bool) -> Result<()> {
+    if count > limit {
+        let mut msg = format!(
+            "There are {count} files {} which exceeds the configured limit of {limit}.\n  \
+             It is strongly recommended that you reimage your device instead (using flashall).",
+            if is_clean { "to be deleted" } else { "out of date on the device" }
+        );
+        if count <= limit + limit / 2 {
+            msg.push_str(&format!(
+                "  For small increases in the limit, you can run `adevice {} --max-allowed-changes={count}`.",
+                if is_clean { "clean" } else { "update" }
+            ));
+        }
+        bail!(msg);
+    }
+    Ok(())
+}
+
 /// Returns the commands to update the device for every file that should be updated.
-/// If there are errors, like some files in the staging set have not been built, then
-/// an error result is returned.
+/// Performs validation checks (framework.jar, file limits, shadow APKs, unbuilt modules)
+/// and returns an error if any checks fail.
 #[allow(clippy::too_many_arguments)]
 fn get_update_commands(
     device_tree: &HashMap<PathBuf, FileMetadata>,
@@ -322,6 +347,9 @@ fn get_update_commands(
     partitions: &[PathBuf],
     force: bool,
     quiet: bool,
+    max_changes: Option<usize>,
+    is_clean: bool,
+    target_build_variant: Option<&str>,
     stdout: &mut impl Write,
 ) -> Result<commands::Commands> {
     // NOTE: The Ninja deps list can be _ahead_of_ the product tree output list.
@@ -355,32 +383,71 @@ fn get_update_commands(
     progress::stop();
     print_status(stdout, status_per_file, quiet)?;
 
-    // Shadow apks are apks that are installed outside the system partition with `adb install`
-    // If they exist, we should print instructions to uninstall and stop the update.
-    shadow_apk_check(stdout, status_per_file, quiet)?;
-
-    #[allow(clippy::len_zero)]
-    if needs_building.len() > 0 {
-        if force {
-            println!("UNSAFE: The above modules should be built, but were not. This may cause the device to crash:\nProceeding due to \"--force\" flag.");
-        } else {
-            bail!("ERROR: Please build the above modules before updating.\nIf you want to continue anyway (which may cause the device to crash), rerun adevice with the \"--force\" flag.");
-        }
-    }
-
     // Restrict the host set down to the ones that are in the tracked set and not installed in the data partition.
     let filtered_host_set: HashMap<PathBuf, FileMetadata> = host_tree
         .iter()
         .filter_map(|(key, value)| {
-            if tracked_set.contains(key) {
-                Some((key.clone(), value.clone()))
-            } else {
-                None
-            }
+            if tracked_set.contains(key) { Some((key.clone(), value.clone())) } else { None }
         })
         .collect();
 
     let filtered_changes = fingerprint::diff(&filtered_host_set, device_tree, diff_mode);
+
+    // 1. Prevent pushing BCP files to non-eng builds.
+    if let Some(variant) = target_build_variant {
+        if variant != "eng" {
+            let unsafe_file = filtered_changes
+                .device_needs
+                .keys()
+                .chain(filtered_changes.device_diffs.keys())
+                .find(|path| is_unsafe_push(path));
+            if let Some(path) = unsafe_file {
+                let msg = format!(
+                    "Pushing {} to a {variant} build is not supported. Please use `flashall` instead, or use the `-eng` variant.",
+                    path.file_name().unwrap().to_string_lossy()
+                );
+                if force {
+                    println!(
+                        "UNSAFE: {msg} This may cause the device to crash:\nProceeding due to \"--force\" flag."
+                    );
+                } else {
+                    bail!(
+                        "ERROR: {msg}\nIf you want to continue anyway (which may cause the device to crash), rerun adevice with the \"--force\" flag."
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Ensure changes do not exceed the max allowed file limit.
+    if let Some(limit) = max_changes {
+        let count = if is_clean {
+            filtered_changes.device_extra.len()
+        } else {
+            filtered_changes.device_needs.len()
+                + filtered_changes.device_diffs.len()
+                + filtered_changes.device_extra.len()
+        };
+        check_file_limit(count, limit, is_clean)?;
+    }
+
+    // 3. Prevent updates if there are shadow APKs installed on the device.
+    shadow_apk_check(stdout, status_per_file, quiet)?;
+
+    // 4. Ensure all staging modules have been built before updating.
+    #[allow(clippy::len_zero)]
+    if needs_building.len() > 0 {
+        if force {
+            println!(
+                "UNSAFE: The above modules should be built, but were not. This may cause the device to crash:\nProceeding due to \"--force\" flag."
+            );
+        } else {
+            bail!(
+                "ERROR: Please build the above modules before updating.\nIf you want to continue anyway (which may cause the device to crash), rerun adevice with the \"--force\" flag."
+            );
+        }
+    }
+
     Ok(commands::compose(&filtered_changes, &product_out))
 }
 
@@ -749,6 +816,23 @@ impl std::fmt::Display for Profiler {
         )
     }
 }
+fn is_unsafe_push(path: &Path) -> bool {
+    let clean_path = path.strip_prefix("/").unwrap_or(path);
+    let components: Vec<&str> =
+        clean_path.components().map(|c| c.as_os_str().to_str().unwrap_or("")).collect();
+
+    match components.as_slice() {
+        // Block all staged or active APEX files and directories (must start with apex/ or */apex/).
+        [_, "apex", ..] | ["apex", ..] => true,
+        // Block all files under framework directories, except when the filename starts with "services".
+        [_, "framework", .., filename] | ["framework", .., filename]
+            if !filename.starts_with("services") =>
+        {
+            true
+        }
+        _ => false,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -779,7 +863,10 @@ mod tests {
             DiffMode::UsePermissions,
             &partitions,
             force,
-            false, // quiet
+            false,       // quiet
+            Some(100),   // max_changes
+            false,       // is_clean
+            Some("eng"), // target_build_variant
             &mut stdout,
         )?;
         assert_eq!(results.upserts.values().len(), 0);
@@ -810,7 +897,10 @@ mod tests {
             DiffMode::UsePermissions,
             &partitions,
             force,
-            false, // quiet
+            false,       // quiet
+            Some(100),   // max_changes
+            false,       // is_clean
+            Some("eng"), // target_build_variant
             &mut stdout,
         )?;
         assert_eq!(results.upserts.values().len(), 2);
@@ -840,14 +930,15 @@ mod tests {
             DiffMode::UsePermissions,
             &partitions,
             force,
-            false, // quiet
+            false,       // quiet
+            Some(100),   // max_changes
+            false,       // is_clean
+            Some("eng"), // target_build_variant
             &mut stdout,
         );
         assert!(results.is_err());
         if let Err(e) = results {
-            assert!(e
-                .to_string()
-                .contains("ERROR: Please build the above modules before updating."));
+            assert!(e.to_string().contains("Please build the above modules"));
         }
         Ok(())
     }
@@ -1022,7 +1113,10 @@ mod tests {
             DiffMode::UsePermissions,
             &partitions,
             force,
-            false, // quiet
+            false,     // quiet
+            Some(100), // max_changes
+            false,     // is_clean
+            None,      // target_build_variant
             &mut stdout,
         )
     }
@@ -1064,7 +1158,10 @@ mod tests {
             DiffMode::UsePermissions,
             &partitions,
             force,
-            true, // quiet
+            true,      // quiet
+            Some(100), // max_changes
+            false,     // is_clean
+            None,      // target_build_variant
             &mut stdout_quiet,
         )?;
         let output_quiet = String::from_utf8(stdout_quiet)?;
@@ -1074,6 +1171,346 @@ mod tests {
         assert!(!output_quiet.contains("system/myfile"));
 
         Ok(())
+    }
+
+    #[test]
+    fn test_framework_jar_userdebug_error() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::new();
+        let host_files = HashMap::from([
+            (PathBuf::from("system/framework/framework.jar"), file_metadata("digest1")),
+            (PathBuf::from("system/framework"), dir_metadata()),
+            (PathBuf::from("system"), dir_metadata()),
+            (PathBuf::from(""), dir_metadata()),
+        ]);
+        let ninja_deps = vec!["system/framework/framework.jar".to_string()];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            false,             // force
+            false,             // quiet
+            Some(100),         // max_changes
+            false,             // is_clean
+            Some("userdebug"), // target_build_variant
+            &mut stdout,
+        );
+
+        let err_msg = match result {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("Expected error, but got Ok"),
+        };
+        assert!(err_msg.contains("Pushing framework.jar"));
+        assert!(err_msg.contains("flashall"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_framework_jar_eng_success() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::new();
+        let host_files = HashMap::from([
+            (PathBuf::from("system/framework/framework.jar"), file_metadata("digest1")),
+            (PathBuf::from("system/framework"), dir_metadata()),
+            (PathBuf::from("system"), dir_metadata()),
+        ]);
+        let ninja_deps = vec!["system/framework/framework.jar".to_string()];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,        // force
+            false,       // quiet
+            Some(100),   // max_changes
+            false,       // is_clean
+            Some("eng"), // target_build_variant
+            &mut stdout,
+        );
+
+        assert!(result.is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_other_file_userdebug_success() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::new();
+        let host_files = HashMap::from([
+            (PathBuf::from("system/framework/other.jar"), file_metadata("digest1")),
+            (PathBuf::from("system/framework"), dir_metadata()),
+            (PathBuf::from("system"), dir_metadata()),
+        ]);
+        let ninja_deps = vec!["system/framework/other.jar".to_string()];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,              // force
+            false,             // quiet
+            Some(100),         // max_changes
+            false,             // is_clean
+            Some("userdebug"), // target_build_variant
+            &mut stdout,
+        );
+
+        assert!(result.is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_file_limit_exceeded_bails() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::new();
+        let host_files = HashMap::from([
+            (PathBuf::from("system/file1"), file_metadata("digest1")),
+            (PathBuf::from("system/file2"), file_metadata("digest2")),
+            (PathBuf::from("system"), dir_metadata()),
+        ]);
+        let ninja_deps = vec!["system/file1".to_string(), "system/file2".to_string()];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,        // force
+            false,       // quiet
+            Some(1),     // max_changes = 1 to trigger limit exceeded error
+            false,       // is_clean
+            Some("eng"), // target_build_variant
+            &mut stdout,
+        );
+
+        let err_msg = match result {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("Expected error, but got Ok"),
+        };
+        assert!(err_msg.contains("exceeds the configured limit"));
+        assert!(err_msg.contains("flashall"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_file_limit_slightly_exceeded_suggests_increase() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::from([(PathBuf::from("system"), dir_metadata())]);
+        let host_files = HashMap::from([
+            (PathBuf::from("system/file1"), file_metadata("digest1")),
+            (PathBuf::from("system/file2"), file_metadata("digest2")),
+            (PathBuf::from("system/file3"), file_metadata("digest3")),
+            (PathBuf::from("system"), dir_metadata()),
+        ]);
+        let ninja_deps = vec![
+            "system/file1".to_string(),
+            "system/file2".to_string(),
+            "system/file3".to_string(),
+        ];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,        // force
+            false,       // quiet
+            Some(2),     // max_changes = 2. changes = 3 (exactly 50% over).
+            false,       // is_clean
+            Some("eng"), // target_build_variant
+            &mut stdout,
+        );
+
+        let err_msg = match result {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("Expected error, but got Ok"),
+        };
+        assert!(err_msg.contains("exceeds the configured limit"));
+        assert!(err_msg.contains("--max-allowed-changes=3"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_file_limit_greatly_exceeded_no_suggestion() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::from([(PathBuf::from("system"), dir_metadata())]);
+        let host_files = HashMap::from([
+            (PathBuf::from("system/file1"), file_metadata("digest1")),
+            (PathBuf::from("system/file2"), file_metadata("digest2")),
+            (PathBuf::from("system/file3"), file_metadata("digest3")),
+            (PathBuf::from("system/file4"), file_metadata("digest4")),
+            (PathBuf::from("system"), dir_metadata()),
+        ]);
+        let ninja_deps = vec![
+            "system/file1".to_string(),
+            "system/file2".to_string(),
+            "system/file3".to_string(),
+            "system/file4".to_string(),
+        ];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,        // force
+            false,       // quiet
+            Some(2),     // max_changes = 2. changes = 4 (> 50% over).
+            false,       // is_clean
+            Some("eng"), // target_build_variant
+            &mut stdout,
+        );
+
+        let err_msg = match result {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("Expected error, but got Ok"),
+        };
+        assert!(err_msg.contains("exceeds the configured limit"));
+        assert!(!err_msg.contains("--max-allowed-changes"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_framework_jar_userdebug_force_success() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::new();
+        let host_files = HashMap::from([
+            (PathBuf::from("system/framework/framework.jar"), file_metadata("digest1")),
+            (PathBuf::from("system/framework"), dir_metadata()),
+            (PathBuf::from("system"), dir_metadata()),
+            (PathBuf::from(""), dir_metadata()),
+        ]);
+        let ninja_deps = vec!["system/framework/framework.jar".to_string()];
+
+        let result = get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            true,              // force = true
+            false,             // quiet
+            Some(100),         // max_changes
+            false,             // is_clean
+            Some("userdebug"), // target_build_variant
+            &mut stdout,
+        );
+
+        assert!(result.is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_is_unsafe_push() {
+        let blocked_paths = vec![
+            // art
+            "apex/com.android.art/javalib/core-oj.jar",
+            "apex/com.android.art/javalib/bouncycastle.jar",
+            // framework
+            "system/framework/framework.jar",
+            "system/framework/framework-res.apk",
+            "system/framework/framework-graphics.jar",
+            "system/framework/framework-location.jar",
+            "system/framework/ext.jar",
+            "system/framework/telephony-common.jar",
+            "system/framework/voip-common.jar",
+            "system/framework/ims-common.jar",
+            "system/framework/framework-ondeviceintelligence-platform.jar",
+            "system_ext/framework/framework-ondeviceintelligence-platform.jar",
+            // apex
+            "apex/com.android.i18n/javalib/core-icu4j.jar",
+            "apex/com.android.adservices/javalib/framework-adservices.jar",
+            "apex/com.android.art/bin/dex2oat",
+            "system/apex/com.google.android.media.capex",
+            "system_ext/apex/com.android.hardware.biometrics.face.virtual.apex",
+            // leading slash agnostic
+            "/system/framework/framework.jar",
+            "/apex/com.android.art/javalib/core-oj.jar",
+        ];
+        for path in blocked_paths {
+            assert!(
+                is_unsafe_push(&PathBuf::from(path)),
+                "Expected unsafe push block for: {}",
+                path
+            );
+        }
+
+        let allowed_paths = vec![
+            // system server
+            "system/framework/services.jar",
+            "system/framework/services.jar.prof",
+            "system/framework/services.jar.bcp",
+            "system/framework/oat/arm64/services.odex",
+            "system/framework/oat/arm64/services.vdex",
+            // native cmds/services
+            "system/bin/adevice",
+            "system/bin/audioserver",
+            // bundled apps
+            "system/priv-app/SystemUI/SystemUI.apk",
+            // leading slash agnostic
+            "/system/bin/audioserver",
+            "/system/framework/services.jar",
+            "/system/framework/services.jar.prof",
+        ];
+        for path in allowed_paths {
+            assert!(
+                !is_unsafe_push(&PathBuf::from(path)),
+                "Expected safe push allowed for: {}",
+                path
+            );
+        }
     }
 
     // TODO(rbraunstein): Add tests for collect_status_per_file after we decide on output.
