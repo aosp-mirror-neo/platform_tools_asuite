@@ -23,9 +23,7 @@ class AntsV4HelperTest(unittest.TestCase):
 
   @mock.patch('logging.info')
   @mock.patch('logging.warning')
-  def test_compare_invocation_responses_matched(
-      self, mock_warn, mock_info
-  ):
+  def test_compare_invocation_responses_matched(self, mock_warn, mock_info):
     v3_res = {
         'invocationId': 'inv-1',
         'schedulerState': 'RUNNING',
@@ -47,9 +45,7 @@ class AntsV4HelperTest(unittest.TestCase):
 
   @mock.patch('logging.info')
   @mock.patch('logging.warning')
-  def test_compare_invocation_responses_mismatch(
-      self, mock_warn, mock_info
-  ):
+  def test_compare_invocation_responses_mismatch(self, mock_warn, mock_info):
     v3_res = {
         'invocationId': 'inv-1',
         'schedulerState': 'RUNNING',
@@ -70,6 +66,66 @@ class AntsV4HelperTest(unittest.TestCase):
   def test_compare_invocation_list_responses_count_mismatch(self, mock_warn):
     ants_v4_helper.compare_invocation_list_responses('inv-1', [{'a': 1}], [])
     mock_warn.assert_called_once()
+
+  @mock.patch('logging.info')
+  def test_log_shadow_invocation_insert(self, mock_info):
+    ants_v4_helper.log_shadow_invocation_insert({'invocationId': 'inv-1'})
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('Invocation.Insert request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_invocation_update(self, mock_info):
+    ants_v4_helper.log_shadow_invocation_update({'invocationId': 'inv-1'})
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('Invocation.Update request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_workunit_insert(self, mock_info):
+    ants_v4_helper.log_shadow_workunit_insert({'id': 'wu-1'})
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('WorkUnit.Insert request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_workunit_update(self, mock_info):
+    ants_v4_helper.log_shadow_workunit_update({'id': 'wu-1'})
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('WorkUnit.Update request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_testresult_insert(self, mock_info):
+    ants_v4_helper.log_shadow_testresult_insert({'testStatus': 'PASS'})
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('TestResult.Insert request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_testresult_batchinsert(self, mock_info):
+    ants_v4_helper.log_shadow_testresult_batchinsert([{'testStatus': 'PASS'}])
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('TestResult.BatchInsert request', args[0])
+
+  @mock.patch('logging.info')
+  def test_log_shadow_testartifact_update(self, mock_info):
+    ants_v4_helper.log_shadow_testartifact_update(
+        'res-1', {'invocationId': 'inv-1'}
+    )
+    mock_info.assert_called_once()
+    args, _ = mock_info.call_args
+    self.assertIn('TestArtifact.Update request', args[0])
+
+  @mock.patch('logging.warning')
+  @mock.patch('atest.logstorage.converters.to_v4_invocation')
+  def test_log_shadow_error_handling(self, mock_conv, mock_warn):
+    mock_conv.side_effect = RuntimeError('Conversion failure')
+    ants_v4_helper.log_shadow_invocation_insert({'invocationId': 'inv-1'})
+    mock_warn.assert_called_once()
+    args, _ = mock_warn.call_args
+    self.assertIn('Invocation.Insert failed', args[0])
 
 
 if __name__ == '__main__':
