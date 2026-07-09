@@ -59,6 +59,7 @@ from atest.test_finders.test_info import TestInfo
 from atest.test_runner_invocation import TestRunnerInvocation
 from atest.test_runners import test_runner_base as trb
 from atest.test_runners.event_handler import EventHandler
+from atest.test_runners.local_event_logger import LocalEventLogger
 
 POLL_FREQ_SECS = 10
 SOCKET_HOST = '127.0.0.1'
@@ -463,6 +464,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     """
     ret_code = ExitCode.SUCCESS
     server = self._start_socket_server()
+    run_id = metrics.get_run_id() or 'unknown_run'
+    event_log_path = os.path.join(self.log_path, f'events_{run_id}.jsonl')
+    local_logger = LocalEventLogger(log_path=event_log_path)
     run_cmds = self.generate_run_commands(
         test_infos, extra_args, server.getsockname()[1]
     )
@@ -506,12 +510,20 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     try:
       self.handle_subprocess(
           subproc,
-          partial(self._start_monitor, server, subproc, reporter, extra_args),
+          partial(
+              self._start_monitor,
+              server,
+              subproc,
+              reporter,
+              extra_args,
+              local_logger=local_logger,
+          ),
       )
     except TradeFedExitError as e:
       atest_utils.colorful_print(str(e), constants.RED)
     finally:
       server.close()
+      local_logger.shutdown()
     ret_code |= self.wait_for_subprocess(subproc)
 
     if ret_code and is_rolling_output:
@@ -534,7 +546,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
   # pylint: disable=too-many-branches
   # pylint: disable=too-many-locals
-  def _start_monitor(self, server, tf_subproc, reporter, extra_args):
+  def _start_monitor(
+      self, server, tf_subproc, reporter, extra_args, local_logger=None
+  ):
     """Polling and process event.
 
     Args:
@@ -542,6 +556,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         tf_subproc: The tradefed subprocess to poll.
         reporter: Result_Reporter object.
         extra_args: Dict of extra args to add to test run.
+        local_logger: LocalEventLogger object.
     """
     inputs = [server]
     event_handlers = {}
@@ -567,7 +582,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
             if inv_socket == socket_object:
               reporter.silent = True
               event_handler = event_handlers.setdefault(
-                  socket_object, EventHandler(reporter, self.NAME)
+                  socket_object,
+                  EventHandler(reporter, self.NAME, local_logger=local_logger),
               )
             else:
               event_handler = event_handlers.setdefault(
@@ -581,6 +597,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
                           runner_errors_as_warnings=self._smart_test_selection,
                       ),
                       self.NAME,
+                      local_logger=local_logger,
                   ),
               )
             recv_data = self._process_connection(
