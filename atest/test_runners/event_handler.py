@@ -79,9 +79,10 @@ class EventHandleError(Exception):
 class EventHandler:
   """Test Event handle class."""
 
-  def __init__(self, reporter, name):
+  def __init__(self, reporter, name, local_logger=None):
     self.reporter = reporter
     self.runner_name = name
+    self.local_logger = local_logger
     self.state = CONNECTION_STATE.copy()
     self.event_stack = deque()
     self.log_associations = []
@@ -274,6 +275,9 @@ class EventHandler:
         event_name: A string of the event name.
         event_data: A dict of event data.
     """
+    if self.local_logger:
+      self.local_logger.process_event(event_name, event_data)
+
     logging.debug('Processing %s %s', event_name, event_data)
     if event_name in START_EVENTS:
       self.event_stack.append(event_name)

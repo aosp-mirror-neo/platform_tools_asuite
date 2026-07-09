@@ -486,6 +486,19 @@ class EventHandlerUnittests(unittest.TestCase):
         [call1, call2, call3]
     )
 
+  def test_process_event_calls_local_logger(self):
+    """Test process_event calls local_logger.process_event if provided."""
+    mock_local_logger = mock.Mock()
+    eh = e_h.EventHandler(
+        self.mock_reporter,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        local_logger=mock_local_logger,
+    )
+    eh.process_event('SOME_EVENT', {'foo': 'bar'})
+    mock_local_logger.process_event.assert_called_once_with(
+        'SOME_EVENT', {'foo': 'bar'}
+    )
+
 
 if __name__ == '__main__':
   unittest.main()
