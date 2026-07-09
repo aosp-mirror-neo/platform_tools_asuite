@@ -124,24 +124,19 @@ class ReplayEngine:
       # calls.
       self._invocation_data = self._client.get_invocation(self._invocation_id)
 
-    # V4 Shadowing
+    # V4 Dual Read & Comparison
     try:
-      v4_inv = converters.to_v4_invocation(self._invocation_data)
-      logging.info('[AnTS V4 Shadow] Converted Invocation payload: %s', v4_inv)
       if hasattr(self, '_creds') and self._creds:
         from atest.logstorage import ants_v4_client
+        from atest.logstorage import ants_v4_helper
         v4_client = ants_v4_client.AntsV4Client(creds=self._creds)
-        class _Req:
-          resource_id = self._invocation_id
-        retrieved_inv = v4_client.get_invocation(_Req())
-        logging.info(
-            '[AnTS V4 Shadow] Verified V3 invocation %s over V4: %s',
-            self._invocation_id,
-            retrieved_inv,
+        retrieved_inv = v4_client.get_invocation(self._invocation_id)
+        ants_v4_helper.compare_invocation_responses(
+            self._invocation_id, self._invocation_data, retrieved_inv
         )
     except Exception as shadow_e:  # pylint: disable=broad-exception-caught
-      logging.error(
-          '[AnTS V4 Shadow Error] Failed to shadow Invocation: %s',
+      logging.warning(
+          '[AnTS V4 Shadow Error] Failed to shadow or compare Invocation: %s',
           shadow_e,
       )
 

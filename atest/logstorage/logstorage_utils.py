@@ -24,11 +24,12 @@ import uuid
 from atest import atest_utils
 from atest import constants
 from atest import rollout_control
+from atest.logstorage import ants_v4_client
+from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
 from atest.metrics import metrics_base
 from googleapiclient.discovery import build
 import httplib2
-from oauth2client import client as oauth2_client
 
 UPLOAD_REQUESTED_FILE_NAME = 'UPLOAD_REQUESTED'
 
@@ -148,6 +149,7 @@ class BuildClient:
     Args:
         creds: An oauth2client.OAuth2Credentials instance.
     """
+    self.creds = creds
     http_auth = creds.authorize(httplib2.Http())
     self.client = build(
         serviceName=constants.STORAGE_SERVICE_NAME,
@@ -290,6 +292,21 @@ class BuildClient:
       time.sleep(0.5)
       count = count + 1
     if invocations:
+      try:
+        if hasattr(self, 'creds') and self.creds:
+          v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+          v4_invs = v4_client.list_invocations(
+              invocation['invocationId'], max_results=10
+          ).get('invocations', [])
+          ants_v4_helper.compare_invocation_list_responses(
+              invocation['invocationId'], invocations, v4_invs
+          )
+      except Exception as list_e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[AnTS Dual Read Error] Failed V4 list_invocations for %s: %s',
+            invocation['invocationId'],
+            list_e,
+        )
       latest_revision = invocations[-1].get('revision', '')
       if latest_revision:
         logging.debug(

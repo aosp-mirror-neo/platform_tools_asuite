@@ -94,7 +94,9 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
   @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
   @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
-  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled'
+  )
   def test_is_background_upload_enabled(self, mock_is_enabled):
     mock_is_enabled.return_value = True
     res = logstorage_utils.is_background_upload_enabled(
@@ -106,8 +108,12 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   @mock.patch('atest.constants.GTF_TARGETS', {'google-tradefed'})
   @mock.patch('atest.constants.CREDENTIAL_FILE_NAME', 'creds.txt')
   @mock.patch('atest.constants.TOKEN_FILE_PATH', 'token.txt')
-  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled')
-  def test_is_background_upload_enabled_feature_disabled_returns_False(self, mock_is_enabled):
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.background_result_upload.is_enabled'
+  )
+  def test_is_background_upload_enabled_feature_disabled_returns_False(
+      self, mock_is_enabled
+  ):
     mock_is_enabled.return_value = False
     res = logstorage_utils.is_background_upload_enabled(
         self._get_unspecified_upload_args()
@@ -126,3 +132,57 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   def _get_request_upload_args(self):
     """Returns arg dict with request upload flag."""
     return {constants.REQUEST_UPLOAD_RESULT: True}
+
+  @mock.patch('logging.info')
+  @mock.patch('logging.warning')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_update_invocation_dual_read_v4(
+      self, mock_build, mock_v4_client_cls, mock_warn, mock_info
+  ):
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+    self.assertEqual(client.creds, mock_creds)
+
+    v3_inv_list = [{'invocationId': 'inv-123', 'revision': 'rev-2'}]
+    mock_list_exec = mock.MagicMock()
+    mock_list_exec.execute.return_value = {'invocations': v3_inv_list}
+    client.client.invocation.return_value.list.return_value = mock_list_exec
+
+    mock_v4_client = mock_v4_client_cls.return_value
+    v4_inv_list = [{'invocationId': 'inv-123', 'revision': 'rev-2'}]
+    mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
+
+    invocation = {'invocationId': 'inv-123'}
+    client.update_invocation(invocation)
+
+    mock_v4_client.list_invocations.assert_called_once_with(
+        'inv-123', max_results=10
+    )
+    # Verifies that real compare_invocation_list_responses ran and logged 0
+    # warnings/diffs.
+    mock_warn.assert_not_called()
+    mock_info.assert_called()
+
+  @mock.patch('logging.warning')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_update_invocation_dual_read_v4_mismatch(
+      self, mock_build, mock_v4_client_cls, mock_warn
+  ):
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+
+    v3_inv_list = [{'invocationId': 'inv-123', 'schedulerState': 'RUNNING'}]
+    mock_list_exec = mock.MagicMock()
+    mock_list_exec.execute.return_value = {'invocations': v3_inv_list}
+    client.client.invocation.return_value.list.return_value = mock_list_exec
+
+    mock_v4_client = mock_v4_client_cls.return_value
+    v4_inv_list = [{'invocationId': 'inv-123', 'schedulerState': 'CANCELLED'}]
+    mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
+
+    client.update_invocation({'invocationId': 'inv-123'})
+    # Verifies that when V4 returns differing invocation properties,
+    # a mismatch warning is logged.
+    mock_warn.assert_called()
