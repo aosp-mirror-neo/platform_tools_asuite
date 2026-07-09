@@ -1,0 +1,128 @@
+# Copyright 2026, The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit tests for AnTS V3 to V4 converters."""
+
+import unittest
+from atest.logstorage import converters
+
+# Note: These imports will succeed when running via Soong/Atest as they are
+# generated.
+# pylint: disable=g-import-not-at-top
+try:
+  from atest.proto.antsv4 import ants_common_pb2
+except ImportError:
+  # Fallback/mock structure if run in environment without built protos
+  class MockProto:
+
+    def __getattr__(self, name):
+      return lambda *args, **kwargs: None
+
+  invocation_pb2 = MockProto()
+  work_unit_pb2 = MockProto()
+  test_result_pb2 = MockProto()
+  test_artifact_pb2 = MockProto()
+  ants_common_pb2 = MockProto()
+
+
+class ConvertersTest(unittest.TestCase):
+
+  def test_convert_invocation(self):
+    v3_invocation = {
+        'invocationId': 'inv-123',
+        'primaryBuild': {
+            'buildId': 'build-123',
+            'buildTarget': 'target-123',
+            'branch': 'branch-123',
+        },
+        'schedulerState': 'running',
+        'runner': 'atest',
+        'scheduler': 'atest',
+        'users': ['user@google.com'],
+        'properties': [
+            {'name': 'key1', 'value': 'value1'},
+        ],
+    }
+
+    v4_proto = converters.to_v4_invocation(v3_invocation)
+
+    self.assertEqual(v4_proto.invocation_id, 'inv-123')
+    self.assertEqual(v4_proto.runner, 'atest')
+    self.assertEqual(v4_proto.scheduler, 'atest')
+    self.assertEqual(list(v4_proto.users), ['user@google.com'])
+    self.assertEqual(v4_proto.scheduler_state, ants_common_pb2.RUNNING)
+    self.assertEqual(v4_proto.primary_build.build_id, 'build-123')
+    self.assertEqual(v4_proto.primary_build.build_target, 'target-123')
+    self.assertEqual(v4_proto.primary_build.branch, 'branch-123')
+    self.assertEqual(len(v4_proto.properties), 1)
+    self.assertEqual(v4_proto.properties[0].name, 'key1')
+    self.assertEqual(v4_proto.properties[0].value, 'value1')
+
+  def test_convert_work_unit(self):
+    v3_wu = {
+        'id': 'wu-123',
+        'invocationId': 'inv-123',
+        'parentId': 'parent-123',
+        'description': 'Module: my_module',
+        'type': 'TF_MODULE',
+        'schedulerState': 'completed',
+    }
+
+    v4_proto = converters.to_v4_work_unit(v3_wu)
+
+    self.assertEqual(v4_proto.id, 'wu-123')
+    self.assertEqual(v4_proto.invocation_id, 'inv-123')
+    self.assertEqual(v4_proto.parent_id, 'parent-123')
+    self.assertEqual(v4_proto.name, 'Module: my_module')
+    self.assertEqual(v4_proto.type, 'TF_MODULE')
+    self.assertEqual(v4_proto.state, ants_common_pb2.COMPLETED)
+
+  def test_convert_test_result(self):
+    v3_tr = {
+        'invocationId': 'inv-123',
+        'workUnitId': 'wu-123',
+        'testStatus': 'pass',
+        'testIdentifier': {
+            'module': 'my_module',
+            'testClass': 'MyClass',
+            'method': 'myMethod',
+            'moduleParameters': [
+                {'name': 'param1', 'value': 'val1'},
+            ],
+        },
+        'debugInfo': {
+            'trace': 'my stacktrace',
+        },
+    }
+
+    v4_proto = converters.to_v4_test_result(v3_tr)
+
+    self.assertEqual(v4_proto.invocation_id, 'inv-123')
+    self.assertEqual(v4_proto.work_unit_id, 'wu-123')
+    self.assertEqual(v4_proto.test_status, ants_common_pb2.PASS)
+    self.assertEqual(v4_proto.test_identifier.module, 'my_module')
+    self.assertEqual(v4_proto.test_identifier.test_class, 'MyClass')
+    self.assertEqual(v4_proto.test_identifier.method, 'myMethod')
+    self.assertEqual(len(v4_proto.test_identifier.module_parameters), 1)
+    self.assertEqual(
+        v4_proto.test_identifier.module_parameters[0].name, 'param1'
+    )
+    self.assertEqual(
+        v4_proto.test_identifier.module_parameters[0].value, 'val1'
+    )
+    self.assertEqual(v4_proto.debug_info.trace, 'my stacktrace')
+
+
+if __name__ == '__main__':
+  unittest.main()

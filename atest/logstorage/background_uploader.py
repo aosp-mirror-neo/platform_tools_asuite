@@ -15,17 +15,18 @@
 """Atest background uploader logic for replaying results and logs."""
 
 import argparse
+from importlib import resources
 import logging
 import os
 import pathlib
 import subprocess
 import sys
-
-from importlib import resources
 from atest import constants
 from atest.logstorage import atest_gcp_utils
+from atest.logstorage import converters
 from atest.logstorage import logstorage_utils
 from atest.tf_proto import invocation_context_pb2
+
 # Import Tradefed Proto modules
 # These are generated from tradefed/proto/test_record.proto
 from atest.tf_proto import test_record_pb2
@@ -99,6 +100,7 @@ class ReplayEngine:
     if not creds:
       raise RuntimeError('No credentials available for background upload')
 
+    self._creds = creds
     self._client = logstorage_utils.BuildClient(creds)
     self._client_legacy = logstorage_utils.BuildClient(
         creds,
@@ -118,8 +120,30 @@ class ReplayEngine:
       self._local_build_id = self._invocation_data['primaryBuild']['buildId']
       self._build_target = self._invocation_data['primaryBuild']['buildTarget']
     else:
-      # Fetch existing invocation data to have primaryBuild info for legacy calls
+      # Fetch existing invocation data to have primaryBuild info for legacy
+      # calls.
       self._invocation_data = self._client.get_invocation(self._invocation_id)
+
+    # V4 Shadowing
+    try:
+      v4_inv = converters.to_v4_invocation(self._invocation_data)
+      logging.info('[AnTS V4 Shadow] Converted Invocation payload: %s', v4_inv)
+      if hasattr(self, '_creds') and self._creds:
+        from atest.logstorage import ants_v4_client
+        v4_client = ants_v4_client.AntsV4Client(creds=self._creds)
+        class _Req:
+          resource_id = self._invocation_id
+        retrieved_inv = v4_client.get_invocation(_Req())
+        logging.info(
+            '[AnTS V4 Shadow] Verified V3 invocation %s over V4: %s',
+            self._invocation_id,
+            retrieved_inv,
+        )
+    except Exception as shadow_e:  # pylint: disable=broad-exception-caught
+      logging.error(
+          '[AnTS V4 Shadow Error] Failed to shadow Invocation: %s',
+          shadow_e,
+      )
 
     # Create a dummy legacy test result for log uploads (required by API)
     self._legacy_test_result_id = (
@@ -202,6 +226,15 @@ class ReplayEngine:
             'description': f'Module: {current_module_name}',
             'type': 'TF_MODULE',
         }
+        # V4 Shadowing
+        try:
+          v4_wu = converters.to_v4_work_unit(wu_body)
+          logging.info('[AnTS V4 Shadow] Converted WorkUnit payload: %s', v4_wu)
+        except Exception as shadow_e:  # pylint: disable=broad-exception-caught
+          logging.error(
+              '[AnTS V4 Shadow Error] Failed to shadow WorkUnit: %s',
+              shadow_e,
+          )
         res = self._client.client.workunit().insert(body=wu_body).execute()
         current_workunit_id = res['id']
       except Exception as e:
@@ -216,6 +249,15 @@ class ReplayEngine:
           'description': f'Run: {record.test_record_id}',
           'type': 'TF_TEST_RUN',
       }
+      # V4 Shadowing
+      try:
+        v4_wu = converters.to_v4_work_unit(wu_body)
+        logging.info('[AnTS V4 Shadow] Converted WorkUnit payload: %s', v4_wu)
+      except Exception as shadow_e:  # pylint: disable=broad-exception-caught
+        logging.error(
+            '[AnTS V4 Shadow Error] Failed to shadow WorkUnit: %s',
+            shadow_e,
+        )
       res = self._client.client.workunit().insert(body=wu_body).execute()
       current_workunit_id = res['id']
     else:
@@ -294,6 +336,19 @@ class ReplayEngine:
           ]
       }
 
+      # V4 Shadowing
+      for tr in self._test_results_buffer:
+        try:
+          v4_tr = converters.to_v4_test_result(tr)
+          logging.info(
+              '[AnTS V4 Shadow] Converted TestResult payload: %s', v4_tr
+          )
+        except Exception as shadow_e:  # pylint: disable=broad-exception-caught
+          logging.error(
+              '[AnTS V4 Shadow Error] Failed to shadow TestResult: %s',
+              shadow_e,
+          )
+
       self._client.client.testresult().batchinsert(
           invocationId=self._invocation_id, body=batch_body
       ).execute(num_retries=3)
@@ -304,7 +359,8 @@ class ReplayEngine:
       # Fallback to individual inserts if batch fails
       for tr in self._test_results_buffer:
         try:
-          # Use 'test_status' for individual insert as fallback if 'testStatus' fails?
+          # Use 'test_status' for individual insert as fallback if
+          # 'testStatus' fails?
           # Actually V3 API usually uses camelCase in JSON.
           self._client.client.testresult().insert(body=tr).execute()
         except Exception as e2:
@@ -418,7 +474,6 @@ class ReplayEngine:
 
 
 def main(argv):
-  import argparse
 
   parser = argparse.ArgumentParser()
   parser.add_argument('--proto-path', required=True)
@@ -453,6 +508,7 @@ def main(argv):
     engine.upload()
   except Exception as e:
     logging.exception('Background uploader failed: %s', e)
+
 
 def start(results_dir, run_id, extra_args):
   """Start the background uploader in a detached process.
@@ -526,7 +582,6 @@ def start(results_dir, run_id, extra_args):
     logging.error('Failed to start background uploader: %s', e)
   finally:
     os._exit(0)
-
 
 
 if __name__ == '__main__':
