@@ -16,7 +16,6 @@
 
 """Unittests for event_handler."""
 
-
 from importlib import reload
 import unittest
 from unittest import mock

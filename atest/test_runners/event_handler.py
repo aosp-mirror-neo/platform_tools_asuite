@@ -26,7 +26,6 @@ from atest import atest_utils
 from atest import result_reporter
 from atest.test_runners import test_runner_base
 
-
 EVENT_NAMES = {
     'module_started': 'TEST_MODULE_STARTED',
     'module_ended': 'TEST_MODULE_ENDED',
