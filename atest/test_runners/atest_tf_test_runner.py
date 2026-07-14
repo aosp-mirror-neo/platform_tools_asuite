@@ -583,7 +583,12 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
               reporter.silent = True
               event_handler = event_handlers.setdefault(
                   socket_object,
-                  EventHandler(reporter, self.NAME, local_logger=local_logger),
+                  EventHandler(
+                      reporter,
+                      self.NAME,
+                      local_logger=local_logger,
+                      is_primary=True,
+                  ),
               )
             else:
               event_handler = event_handlers.setdefault(
@@ -598,6 +603,7 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
                       ),
                       self.NAME,
                       local_logger=local_logger,
+                      is_primary=False,
                   ),
               )
             recv_data = self._process_connection(

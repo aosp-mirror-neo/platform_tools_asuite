@@ -499,6 +499,38 @@ class EventHandlerUnittests(unittest.TestCase):
         'SOME_EVENT', {'foo': 'bar'}
     )
 
+  def test_process_event_calls_local_logger_when_primary(self):
+    """Test process_event calls local_logger only for primary events when is_primary is True."""
+    mock_local_logger = mock.Mock()
+    eh = e_h.EventHandler(
+        self.mock_reporter,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        local_logger=mock_local_logger,
+        is_primary=True,
+    )
+    eh.process_event('INVOCATION_STARTED', {'foo': 'bar'})
+    eh.process_event('SOME_NON_PRIMARY_EVENT', {'foo': 'bar'})
+
+    mock_local_logger.process_event.assert_called_once_with(
+        'INVOCATION_STARTED', {'foo': 'bar'}
+    )
+
+  def test_process_event_calls_local_logger_when_secondary(self):
+    """Test process_event calls local_logger only for non-primary events when is_primary is False."""
+    mock_local_logger = mock.Mock()
+    eh = e_h.EventHandler(
+        self.mock_reporter,
+        atf_tr.AtestTradefedTestRunner.NAME,
+        local_logger=mock_local_logger,
+        is_primary=False,
+    )
+    eh.process_event('INVOCATION_STARTED', {'foo': 'bar'})
+    eh.process_event('SOME_NON_PRIMARY_EVENT', {'foo': 'bar'})
+
+    mock_local_logger.process_event.assert_called_once_with(
+        'SOME_NON_PRIMARY_EVENT', {'foo': 'bar'}
+    )
+
 
 if __name__ == '__main__':
   unittest.main()

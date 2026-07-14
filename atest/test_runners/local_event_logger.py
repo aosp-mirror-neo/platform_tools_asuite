@@ -14,13 +14,14 @@
 
 """A decoupled background logger for test lifecycle events."""
 
+import atexit
 import json
 import logging
 import os
 import queue
 import threading
 import time
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from atest.metrics import metrics
 
@@ -50,6 +51,7 @@ class LocalEventLogger:
 
     self._worker_thread = threading.Thread(target=self._worker, daemon=True)
     self._worker_thread.start()
+    atexit.register(self.shutdown)
 
   def process_event(self, event_name: str, event_data: Dict[str, Any]):
     """Non-blocking method to enqueue events."""
@@ -82,16 +84,17 @@ class LocalEventLogger:
     if buffer:
       self._flush(buffer)
 
-  def _flush(self, buffer: list):
+  def _flush(self, buffer: List[Dict[str, Any]]):
     """Writes the buffered events to disk."""
     try:
       with open(self.log_path, 'a', encoding='utf-8') as f:
         for event in buffer:
           f.write(json.dumps(event) + '\n')
-    except Exception as e:
+    except (OSError, TypeError, ValueError) as e:
       logging.error('LocalEventLogger failed to flush events: %s', e)
 
   def shutdown(self):
     """Signals the worker to finish and blocks until the queue is drained."""
     self._shutdown_event.set()
-    self._worker_thread.join()
+    if self._worker_thread.is_alive():
+      self._worker_thread.join()
