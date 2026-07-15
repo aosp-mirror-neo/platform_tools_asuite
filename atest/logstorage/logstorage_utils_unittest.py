@@ -186,3 +186,107 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     # Verifies that when V4 returns differing invocation properties,
     # a mismatch warning is logged.
     mock_warn.assert_called()
+
+  @mock.patch('atest.logstorage.converters.to_v3_invocation_dict')
+  @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_insert_invocation_exclusive_v4_success(
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_to_v4,
+      mock_to_v3,
+  ):
+    mock_is_enabled.return_value = True
+    mock_to_v4.return_value = {'invocationId': 'inv-123'}
+    mock_to_v3.return_value = {'invocationId': 'inv-123', 'status': 'PASS'}
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.insert_invocation.return_value = {'invocationId': 'inv-123'}
+
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+    mock_build_record = {
+        'buildId': 'L1234567',
+        'target': {'name': 'test_target'},
+        'branch': 'aosp-main',
+    }
+    res = client.insert_invocation(mock_build_record)
+
+    mock_v4_client.insert_invocation.assert_called_once()
+    client.client.invocation.return_value.insert.assert_not_called()
+    self.assertEqual(res.invocation_id, 'inv-123')
+
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
+  @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_insert_invocation_exclusive_v4_fallback_to_v3(
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_to_v4,
+      mock_detect_event,
+  ):
+    mock_is_enabled.return_value = True
+    mock_to_v4.return_value = {'invocationId': 'inv-123'}
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.insert_invocation.side_effect = RuntimeError('500 Internal')
+
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+    mock_v3_exec = mock.MagicMock()
+    mock_v3_exec.execute.return_value = {'invocationId': 'inv-123', 'v3': True}
+    client.client.invocation.return_value.insert.return_value = mock_v3_exec
+
+    mock_build_record = {
+        'buildId': 'L1234567',
+        'target': {'name': 'test_target'},
+        'branch': 'aosp-main',
+    }
+    res = client.insert_invocation(mock_build_record)
+
+    mock_v4_client.insert_invocation.assert_called_once()
+    mock_detect_event.assert_called_once_with(
+        detect_type=logstorage_utils.atest_enum.DetectType.ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK,
+        result=1,
+    )
+    client.client.invocation.return_value.insert.assert_called_once()
+    self.assertEqual(res.invocation_id, 'inv-123')
+
+  @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_insert_invocation_exclusive_v4_conflict_raises(
+      self, mock_build, mock_is_enabled, mock_v4_client_cls, mock_to_v4
+  ):
+    mock_is_enabled.return_value = True
+    mock_to_v4.return_value = {'invocationId': 'inv-123'}
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.insert_invocation.side_effect = RuntimeError(
+        '409 AlreadyExists'
+    )
+
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+
+    mock_build_record = {
+        'buildId': 'L1234567',
+        'target': {'name': 'test_target'},
+        'branch': 'aosp-main',
+    }
+    with self.assertRaises(RuntimeError):
+      client.insert_invocation(mock_build_record)
+    client.client.invocation.return_value.insert.assert_not_called()
+

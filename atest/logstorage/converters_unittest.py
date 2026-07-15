@@ -141,6 +141,24 @@ class ConvertersTest(unittest.TestCase):
     v4_none = converters.to_v4_test_result(tr_none)
     self.assertEqual(v4_none.invocation_id, '')
 
+  def test_to_v4_invocation_dict(self):
+    v3_inv = {'invocationId': 'inv-123', 'runner': 'atest'}
+    v4_dict = converters.to_v4_invocation_dict(v3_inv)
+    self.assertIn('invocationId', v4_dict)
+    self.assertEqual(v4_dict['invocationId'], 'inv-123')
+    self.assertEqual(v4_dict.get('runner'), 'atest')
+
+  def test_to_v3_invocation_dict(self):
+    v4_dict_snake = {'invocation_id': 'inv-456'}
+    v3_normalized = converters.to_v3_invocation_dict(v4_dict_snake)
+    self.assertEqual(v3_normalized.get('invocationId'), 'inv-456')
+    self.assertEqual(v3_normalized.get('invocation_id'), 'inv-456')
+
+    v4_dict_camel = {'invocationId': 'inv-789'}
+    v3_normalized_camel = converters.to_v3_invocation_dict(v4_dict_camel)
+    self.assertEqual(v3_normalized_camel.get('invocationId'), 'inv-789')
+
 
 if __name__ == '__main__':
   unittest.main()
+

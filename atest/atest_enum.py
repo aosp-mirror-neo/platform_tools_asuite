@@ -187,7 +187,9 @@ class DetectType(IntEnum):
   # AI debugging metrics and analysis duration.
   AI_DEBUGGING_STAT = 79
   AI_DEBUGGING_DURATION_MS = 80
-  # Next expansion: 81
+  # Whether AnTS V4 Invocation.Insert write failed and fell back to V3.
+  ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK = 81
+  # Next expansion: 82
 
 
 @unique
