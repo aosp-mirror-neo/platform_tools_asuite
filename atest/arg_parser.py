@@ -455,6 +455,12 @@ def create_atest_arg_parser():
       help='Enable tradefed debug mode with a specified port. (default: 10888)',
   )
   parser.add_argument(
+      '--ai-debugging',
+      action='store_true',
+      default=False,
+      help='Automatically trigger AI-based debugging on test failure.',
+  )
+  parser.add_argument(
       '--tf-template',
       action='append',
       help=(
