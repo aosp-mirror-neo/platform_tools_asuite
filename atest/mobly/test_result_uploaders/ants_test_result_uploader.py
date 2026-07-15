@@ -93,7 +93,7 @@ class AntsTestResultUploader:
         self._invocation
     )
     self._current_workunit['type'] = WORKUNIT_ATEST_MOBLY_TEST_RUN
-    self._current_workunit['parentId'] = self._root_workunit['id']
+    self._current_workunit['parentId'] = self._root_workunit.work_unit_id
 
   def set_workunit_iteration_details(
       self, iteration_num: int, rerun_options: RerunOptions
@@ -148,7 +148,7 @@ class AntsTestResultUploader:
     response = (
         self._build_client.client.testresult()
         .bulkinsert(
-            invocationId=self._invocation['invocationId'],
+            invocationId=self._invocation.invocation_id,
             body={'testResults': list(self._test_results.values())},
         )
         .execute()
@@ -159,7 +159,7 @@ class AntsTestResultUploader:
       self, path: str, base_dir: str, legacy_result_id: str
   ):
     """Upload a single test file to build storage."""
-    invocation_id = self._invocation['invocationId']
+    invocation_id = self._invocation.invocation_id
     workunit_id = self._current_workunit['id']
     name = os.path.join(workunit_id, os.path.relpath(path, base_dir))
     metadata = {
