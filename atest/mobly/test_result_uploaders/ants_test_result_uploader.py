@@ -1,3 +1,5 @@
+"""AnTS test result uploader for Mobly tests."""
+
 import logging
 import os
 import time
@@ -6,13 +8,15 @@ from typing import Any, Dict
 from atest import atest_enum
 from atest import constants
 from atest import result_reporter
+from atest.logstorage import ants_v4_helper
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.mobly.rerun_options import RerunOptions
 from atest.mobly.utils import add_result_link
 
 try:
-  from googleapiclient import errors, http
+  from googleapiclient import errors  # pylint: disable=g-import-not-at-top
+  from googleapiclient import http  # pylint: disable=g-import-not-at-top
 except ModuleNotFoundError as err:
   logging.debug('Import error due to: %s', err)
 
@@ -113,6 +117,7 @@ class AntsTestResultUploader:
     """Finalize the specified workunit."""
     workunit['schedulerState'] = 'completed'
     logging.debug('Finalizing workunit: %s', workunit)
+    ants_v4_helper.log_shadow_workunit_update(workunit)
     self._build_client.client.workunit().update(
         resourceId=workunit['id'], body=workunit
     )
@@ -137,6 +142,9 @@ class AntsTestResultUploader:
     """Bulk upload all recorded test results."""
     if not (self.enabled and self._test_results):
       return
+    ants_v4_helper.log_shadow_testresult_batchinsert(
+        list(self._test_results.values())
+    )
     response = (
         self._build_client.client.testresult()
         .bulkinsert(
@@ -161,6 +169,9 @@ class AntsTestResultUploader:
     }
     logging.debug('Uploading test artifact file %s', name)
     try:
+      ants_v4_helper.log_shadow_testartifact_update(
+          resource_id=name, artifact_dict=metadata
+      )
       self._build_client.client.testartifact().update(
           resourceId=name,
           invocationId=invocation_id,
@@ -182,6 +193,7 @@ class AntsTestResultUploader:
       return
     # Use the legacy API to insert a test result and get a test result
     # id, as it is required for test artifact upload.
+    ants_v4_helper.log_shadow_testresult_insert({'status': 'completePass'})
     res = (
         self._legacy_client.client.testresult()
         .insert(

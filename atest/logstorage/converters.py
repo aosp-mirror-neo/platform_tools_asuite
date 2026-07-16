@@ -23,14 +23,16 @@ from atest.proto.antsv4 import work_unit_pb2
 def to_v4_invocation(v3_dict):
   """Convert V3 invocation dictionary to V4 Invocation proto message."""
   proto = invocation_pb2.Invocation()
-  proto.invocation_id = v3_dict.get('invocationId', '')
-  proto.runner = v3_dict.get('runner', '')
-  proto.scheduler = v3_dict.get('scheduler', '')
+  proto.invocation_id = str(v3_dict.get('invocationId') or '')
+  proto.runner = str(v3_dict.get('runner') or '')
+  proto.scheduler = str(v3_dict.get('scheduler') or '')
 
   for user in v3_dict.get('users', []):
-    proto.users.append(user)
+    proto.users.append(str(user))
 
-  state_str = v3_dict.get('schedulerState', '').upper()
+  state_str = str(
+      v3_dict.get('schedulerState') or v3_dict.get('state') or ''
+  ).upper()
   if state_str == 'RUNNING':
     proto.scheduler_state = ants_common_pb2.RUNNING
   elif state_str == 'COMPLETED':
@@ -43,18 +45,20 @@ def to_v4_invocation(v3_dict):
     proto.scheduler_state = ants_common_pb2.CANCELLED
   elif state_str == 'PENDING':
     proto.scheduler_state = ants_common_pb2.PENDING
+  elif state_str == 'SKIPPED':
+    proto.scheduler_state = ants_common_pb2.SKIPPED
 
-  if 'primaryBuild' in v3_dict:
+  if 'primaryBuild' in v3_dict and v3_dict['primaryBuild']:
     pb = v3_dict['primaryBuild']
-    proto.primary_build.build_id = pb.get('buildId', '')
-    proto.primary_build.build_target = pb.get('buildTarget', '')
-    proto.primary_build.branch = pb.get('branch', '')
-    proto.primary_build.build_provider = pb.get('buildProvider', '')
+    proto.primary_build.build_id = str(pb.get('buildId') or '')
+    proto.primary_build.build_target = str(pb.get('buildTarget') or '')
+    proto.primary_build.branch = str(pb.get('branch') or '')
+    proto.primary_build.build_provider = str(pb.get('buildProvider') or '')
 
   for prop in v3_dict.get('properties', []):
     p = proto.properties.add()
-    p.name = prop.get('name', '')
-    p.value = prop.get('value', '')
+    p.name = str(prop.get('name') or '')
+    p.value = str(prop.get('value') or '')
 
   return proto
 
@@ -62,13 +66,15 @@ def to_v4_invocation(v3_dict):
 def to_v4_work_unit(v3_dict):
   """Convert V3 work unit dictionary to V4 WorkUnit proto message."""
   proto = work_unit_pb2.WorkUnit()
-  proto.id = v3_dict.get('id', '')
-  proto.invocation_id = v3_dict.get('invocationId', '')
-  proto.parent_id = v3_dict.get('parentId', '')
-  proto.name = v3_dict.get('description', '') or v3_dict.get('name', '')
-  proto.type = v3_dict.get('type', '')
+  proto.id = str(v3_dict.get('id') or '')
+  proto.invocation_id = str(v3_dict.get('invocationId') or '')
+  proto.parent_id = str(v3_dict.get('parentId') or '')
+  proto.name = str(v3_dict.get('description') or v3_dict.get('name') or '')
+  proto.type = str(v3_dict.get('type') or '')
 
-  state_str = v3_dict.get('schedulerState', '').upper()
+  state_str = str(
+      v3_dict.get('schedulerState') or v3_dict.get('state') or ''
+  ).upper()
   if state_str == 'RUNNING':
     proto.state = ants_common_pb2.RUNNING
   elif state_str == 'COMPLETED':
@@ -81,6 +87,8 @@ def to_v4_work_unit(v3_dict):
     proto.state = ants_common_pb2.CANCELLED
   elif state_str == 'PENDING':
     proto.state = ants_common_pb2.PENDING
+  elif state_str == 'SKIPPED':
+    proto.state = ants_common_pb2.SKIPPED
 
   return proto
 
@@ -88,37 +96,43 @@ def to_v4_work_unit(v3_dict):
 def to_v4_test_result(v3_dict):
   """Convert V3 test result dictionary to V4 TestResult proto message."""
   proto = test_result_pb2.TestResult()
-  proto.invocation_id = v3_dict.get('invocationId', '')
-  proto.work_unit_id = v3_dict.get('workUnitId', '')
+  proto.invocation_id = str(v3_dict.get('invocationId') or '')
+  proto.work_unit_id = str(v3_dict.get('workUnitId') or '')
 
-  status_str = v3_dict.get('testStatus', '').upper()
-  if status_str == 'PASS':
-    proto.test_status = ants_common_pb2.PASS
-  elif status_str == 'FAIL':
-    proto.test_status = ants_common_pb2.FAIL
-  elif status_str == 'IGNORED':
-    proto.test_status = ants_common_pb2.IGNORED
-  elif status_str == 'ASSUMPTION_FAILURE':
-    proto.test_status = ants_common_pb2.ASSUMPTION_FAILURE
-  elif status_str == 'TEST_ERROR':
-    proto.test_status = ants_common_pb2.TEST_ERROR
-  elif status_str == 'TEST_SKIPPED':
-    proto.test_status = ants_common_pb2.TEST_SKIPPED
+  status_str = str(
+      v3_dict.get('testStatus') or v3_dict.get('status') or ''
+  ).upper()
+  status_map = {
+      'PASS': ants_common_pb2.PASS,
+      'PASSED': ants_common_pb2.PASS,
+      'COMPLETEPASS': ants_common_pb2.PASS,
+      'FAIL': ants_common_pb2.FAIL,
+      'FAILED': ants_common_pb2.FAIL,
+      'IGNORED': ants_common_pb2.IGNORED,
+      'ASSUMPTIONFAILURE': ants_common_pb2.ASSUMPTION_FAILURE,
+      'ASSUMPTION_FAILURE': ants_common_pb2.ASSUMPTION_FAILURE,
+      'TESTERROR': ants_common_pb2.TEST_ERROR,
+      'TEST_ERROR': ants_common_pb2.TEST_ERROR,
+      'TESTSKIPPED': ants_common_pb2.TEST_SKIPPED,
+      'TEST_SKIPPED': ants_common_pb2.TEST_SKIPPED,
+  }
+  if status_str in status_map:
+    proto.test_status = status_map[status_str]
 
-  if 'testIdentifier' in v3_dict:
+  if 'testIdentifier' in v3_dict and v3_dict['testIdentifier']:
     ti = v3_dict['testIdentifier']
-    proto.test_identifier.module = ti.get('module', '')
-    proto.test_identifier.test_class = ti.get('testClass', '')
-    proto.test_identifier.method = ti.get('method', '')
+    proto.test_identifier.module = str(ti.get('module') or '')
+    proto.test_identifier.test_class = str(ti.get('testClass') or '')
+    proto.test_identifier.method = str(ti.get('method') or '')
 
     for param in ti.get('moduleParameters', []):
       p = proto.test_identifier.module_parameters.add()
-      p.name = param.get('name', '')
-      p.value = param.get('value', '')
+      p.name = str(param.get('name') or '')
+      p.value = str(param.get('value') or '')
 
-  if 'debugInfo' in v3_dict:
+  if 'debugInfo' in v3_dict and v3_dict['debugInfo']:
     di = v3_dict['debugInfo']
-    proto.debug_info.error_message = di.get('errorMessage', '')
-    proto.debug_info.trace = di.get('trace', '')
+    proto.debug_info.error_message = str(di.get('errorMessage') or '')
+    proto.debug_info.trace = str(di.get('trace') or '')
 
   return proto
