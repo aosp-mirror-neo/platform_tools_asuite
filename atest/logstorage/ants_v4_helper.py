@@ -18,6 +18,12 @@
 # migration is complete.
 
 import logging
+from atest.logstorage import converters
+from atest.proto.antsv4 import ants_common_pb2
+from atest.proto.antsv4 import invocation_pb2
+from atest.proto.antsv4 import test_artifact_pb2
+from atest.proto.antsv4 import test_result_pb2
+from atest.proto.antsv4 import work_unit_pb2
 
 
 def compare_invocation_responses(invocation_id, v3_res, v4_res):
@@ -42,9 +48,6 @@ def compare_invocation_responses(invocation_id, v3_res, v4_res):
         v4_res is not None,
     )
     return
-
-  from atest.logstorage import converters
-  from atest.proto.antsv4 import ants_common_pb2
 
   v3_proto = converters.to_v4_invocation(v3_res)
 
@@ -127,3 +130,99 @@ def compare_invocation_list_responses(invocation_id, v3_list, v4_list):
         f'{invocation_id}[{i}]', v3_item, v4_item or {}
     )
 
+
+def log_shadow_invocation_insert(v3_dict):
+  """Shadow logs AnTS V4 request for Invocation.Insert."""
+  try:
+    v4_proto = invocation_pb2.InvocationInsertRequest(
+        body=converters.to_v4_invocation(v3_dict)
+    )
+    logging.info('[AnTS V4 Shadow] Invocation.Insert request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] Invocation.Insert failed: %s', e)
+
+
+def log_shadow_invocation_update(v3_dict):
+  """Shadow logs AnTS V4 request for Invocation.Update."""
+  try:
+    inv = converters.to_v4_invocation(v3_dict)
+    v4_proto = invocation_pb2.InvocationUpdateRequest(
+        body=inv,
+        resource_id=inv.invocation_id,
+    )
+    logging.info('[AnTS V4 Shadow] Invocation.Update request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] Invocation.Update failed: %s', e)
+
+
+def log_shadow_workunit_insert(v3_dict):
+  """Shadow logs AnTS V4 request for WorkUnit.Insert."""
+  try:
+    v4_proto = work_unit_pb2.WorkUnitInsertRequest(
+        body=converters.to_v4_work_unit(v3_dict)
+    )
+    logging.info('[AnTS V4 Shadow] WorkUnit.Insert request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] WorkUnit.Insert failed: %s', e)
+
+
+def log_shadow_workunit_update(v3_dict):
+  """Shadow logs AnTS V4 request for WorkUnit.Update."""
+  try:
+    v4_proto = work_unit_pb2.WorkUnitUpdateRequest(
+        body=converters.to_v4_work_unit(v3_dict)
+    )
+    logging.info('[AnTS V4 Shadow] WorkUnit.Update request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] WorkUnit.Update failed: %s', e)
+
+
+def log_shadow_testresult_insert(v3_dict):
+  """Shadow logs AnTS V4 request for TestResult.Insert."""
+  try:
+    v4_proto = test_result_pb2.TestResultInsertRequest(
+        body=converters.to_v4_test_result(v3_dict)
+    )
+    logging.info('[AnTS V4 Shadow] TestResult.Insert request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] TestResult.Insert failed: %s', e)
+
+
+def log_shadow_testresult_batchinsert(v3_list):
+  """Shadow logs AnTS V4 request for TestResult.BatchInsert/BulkInsert."""
+  try:
+    entries = [
+        test_result_pb2.BatchInsertEntry(
+            test_result=converters.to_v4_test_result(item)
+        )
+        for item in v3_list or []
+    ]
+    body = test_result_pb2.TestResultBatchInsertRequestBody(
+        test_results=entries
+    )
+    v4_proto = test_result_pb2.TestResultBatchInsertRequest(body=body)
+    logging.info(
+        '[AnTS V4 Shadow] TestResult.BatchInsert request (%d items): %s',
+        len(entries),
+        v4_proto,
+    )
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning(
+        '[AnTS V4 Shadow Error] TestResult.BatchInsert failed: %s', e
+    )
+
+
+def log_shadow_testartifact_update(resource_id=None, artifact_dict=None):
+  """Shadow logs AnTS V4 request for TestArtifact.Update."""
+  try:
+    d = artifact_dict or {}
+    v4_proto = test_artifact_pb2.TestArtifactUpdateRequest(
+        resource_id=str(resource_id or ''),
+        invocation_id=d.get('invocationId', ''),
+        work_unit_id=d.get('workUnitId', ''),
+        result_id=d.get('resultId', ''),
+        google_file_pointer=d.get('googleFilePointer', ''),
+    )
+    logging.info('[AnTS V4 Shadow] TestArtifact.Update request: %s', v4_proto)
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning('[AnTS V4 Shadow Error] TestArtifact.Update failed: %s', e)

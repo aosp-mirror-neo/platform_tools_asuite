@@ -112,6 +112,7 @@ from pathlib import Path
 import sys
 import zipfile
 
+from atest import ai_debugging
 from atest import atest_enum
 from atest import atest_utils as au
 from atest import constants
@@ -479,6 +480,15 @@ class ResultReporter:
         print(au.mark_red(message), file=self.out)
         print('-' * len(message), file=self.out)
         self.print_failed_tests()
+        if self._args and self._args.ai_debugging:
+          failed_results = [
+              r for r in self.all_test_results
+              if r.status == test_runner_base.FAILED_STATUS
+          ]
+          if failed_results:
+            ai_debugging.auto_debug_failures(
+                failed_results, self.log_path, self.out
+            )
 
     metric_printer.PerfInfo.print_perf_test_metrics(
         self._test_infos, self.log_path, self._args

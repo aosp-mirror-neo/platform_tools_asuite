@@ -22,8 +22,9 @@ import pathlib
 import subprocess
 import sys
 from atest import constants
+from atest.logstorage import ants_v4_client
+from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
-from atest.logstorage import converters
 from atest.logstorage import logstorage_utils
 from atest.tf_proto import invocation_context_pb2
 
@@ -87,11 +88,11 @@ class ReplayEngine:
 
         # Perform a final sweep to upload any files missed by the proto
         self._upload_remaining_files()
-      except Exception as e:
+      except Exception as e:  # pylint: disable=broad-exception-caught
         logging.exception('Failed to parse or process proto: %s', e)
       finally:
         self._complete_invocation()
-    except Exception as e:
+    except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to initialize or complete upload: %s', e)
 
   def _initialize_clients(self):
@@ -127,8 +128,6 @@ class ReplayEngine:
     # V4 Dual Read & Comparison
     try:
       if hasattr(self, '_creds') and self._creds:
-        from atest.logstorage import ants_v4_client
-        from atest.logstorage import ants_v4_helper
         v4_client = ants_v4_client.AntsV4Client(creds=self._creds)
         retrieved_inv = v4_client.get_invocation(self._invocation_id)
         ants_v4_helper.compare_invocation_responses(
@@ -168,7 +167,7 @@ class ReplayEngine:
 
       link = constants.RESULT_LINK % self._invocation_id
       logging.info('Invocation completed. Link: %s', link)
-    except Exception as e:
+    except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to complete invocation: %s', e)
 
   def _process_record(
@@ -222,17 +221,10 @@ class ReplayEngine:
             'type': 'TF_MODULE',
         }
         # V4 Shadowing
-        try:
-          v4_wu = converters.to_v4_work_unit(wu_body)
-          logging.info('[AnTS V4 Shadow] Converted WorkUnit payload: %s', v4_wu)
-        except Exception as shadow_e:  # pylint: disable=broad-exception-caught
-          logging.error(
-              '[AnTS V4 Shadow Error] Failed to shadow WorkUnit: %s',
-              shadow_e,
-          )
+        ants_v4_helper.log_shadow_workunit_insert(wu_body)
         res = self._client.client.workunit().insert(body=wu_body).execute()
         current_workunit_id = res['id']
-      except Exception as e:
+      except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error(
             'Failed to process module record %s: %s', record.test_record_id, e
         )
@@ -245,14 +237,7 @@ class ReplayEngine:
           'type': 'TF_TEST_RUN',
       }
       # V4 Shadowing
-      try:
-        v4_wu = converters.to_v4_work_unit(wu_body)
-        logging.info('[AnTS V4 Shadow] Converted WorkUnit payload: %s', v4_wu)
-      except Exception as shadow_e:  # pylint: disable=broad-exception-caught
-        logging.error(
-            '[AnTS V4 Shadow Error] Failed to shadow WorkUnit: %s',
-            shadow_e,
-        )
+      ants_v4_helper.log_shadow_workunit_insert(wu_body)
       res = self._client.client.workunit().insert(body=wu_body).execute()
       current_workunit_id = res['id']
     else:
@@ -285,13 +270,13 @@ class ReplayEngine:
         self._test_results_buffer.append(tr_body)
         if len(self._test_results_buffer) >= 200:
           self._flush_test_results()
-      except Exception as e:
+      except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error(
             'Failed to buffer test record %s: %s', record.test_record_id, e
         )
 
     # 2. Upload Artifacts associated with this level
-    for log_name, log_ref in record.artifacts.items():
+    for log_name, _ in record.artifacts.items():
       log_path = self._find_log_file(log_name)
       if log_path:
         self._upload_log(
@@ -332,33 +317,26 @@ class ReplayEngine:
       }
 
       # V4 Shadowing
-      for tr in self._test_results_buffer:
-        try:
-          v4_tr = converters.to_v4_test_result(tr)
-          logging.info(
-              '[AnTS V4 Shadow] Converted TestResult payload: %s', v4_tr
-          )
-        except Exception as shadow_e:  # pylint: disable=broad-exception-caught
-          logging.error(
-              '[AnTS V4 Shadow Error] Failed to shadow TestResult: %s',
-              shadow_e,
-          )
+      ants_v4_helper.log_shadow_testresult_batchinsert(
+          self._test_results_buffer
+      )
 
       self._client.client.testresult().batchinsert(
           invocationId=self._invocation_id, body=batch_body
       ).execute(num_retries=3)
 
       self._test_results_buffer = []
-    except Exception as e:
+    except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to flush test results batch: %s', e)
       # Fallback to individual inserts if batch fails
       for tr in self._test_results_buffer:
         try:
+          ants_v4_helper.log_shadow_testresult_insert(tr)
           # Use 'test_status' for individual insert as fallback if
           # 'testStatus' fails?
           # Actually V3 API usually uses camelCase in JSON.
           self._client.client.testresult().insert(body=tr).execute()
-        except Exception as e2:
+        except Exception as e2:  # pylint: disable=broad-exception-caught
           logging.error(
               'Failed to insert individual test result after batch failure: %s',
               e2,
@@ -451,6 +429,9 @@ class ReplayEngine:
         resource_id = f'{log_path.stem}_{timestamp}{log_path.suffix}'
 
       # The v3 API uses update for both initial upload and association updates
+      ants_v4_helper.log_shadow_testartifact_update(
+          resource_id=resource_id, artifact_dict=metadata
+      )
       self._client.client.testartifact().update(
           resourceId=resource_id,
           invocationId=self._invocation_id,
@@ -463,7 +444,7 @@ class ReplayEngine:
       self._uploaded_artifacts[log_name] = resource_id
       self._uploaded_physical_paths.add(log_path.resolve())
       return resource_id
-    except Exception as e:
+    except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to upload/associate log %s: %s', log_path, e)
       return None
 
@@ -501,7 +482,7 @@ def main(argv):
         build_target=args.build_target,
     )
     engine.upload()
-  except Exception as e:
+  except Exception as e:  # pylint: disable=broad-exception-caught
     logging.exception('Background uploader failed: %s', e)
 
 
@@ -572,7 +553,7 @@ def start(results_dir, run_id, extra_args):
           stdin=devnull_in,
           check=False,
       )
-  except Exception as e:
+  except Exception as e:  # pylint: disable=broad-exception-caught
     # We don't have a terminal here, but we can try to log it.
     logging.error('Failed to start background uploader: %s', e)
   finally:

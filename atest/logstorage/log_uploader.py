@@ -26,11 +26,11 @@ import subprocess
 import sys
 from typing import Callable
 from atest import constants
+from atest.logstorage import ants_v4_helper
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from googleapiclient import errors
 from googleapiclient import http
-
 
 _ENABLE_ATEST_LOG_UPLOADING_ENV_KEY = 'ENABLE_ATEST_LOG_UPLOADING'
 
@@ -115,6 +115,9 @@ class _SimpleUploadingClient:
     metadata['invocationId'] = self._invocation_id
     metadata['workUnitId'] = self._workunit_id
 
+    ants_v4_helper.log_shadow_testartifact_update(
+        resource_id=resource_id, artifact_dict=metadata
+    )
     self._client.client.testartifact().update(
         resourceId=resource_id,
         invocationId=self._invocation_id,
@@ -274,8 +277,8 @@ def upload_logs_detached(logs_dir: pathlib.Path):
     with resources.as_file(
         resources.files('atest').joinpath('atest_log_uploader')
     ) as uploader_path:
-      # TODO: Explore whether it's possible to package the binary with
-      # executable permission.
+      # TODO: b/489256377 - Explore whether it's possible to package the
+      # binary with executable permission.
       os.chmod(uploader_path, 0o755)
 
       timeout = 60 * 60 * 24  # 1 day

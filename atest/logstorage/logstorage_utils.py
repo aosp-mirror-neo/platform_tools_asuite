@@ -19,6 +19,7 @@ from __future__ import print_function
 
 import logging
 import time
+from typing import Any
 import uuid
 
 from atest import atest_utils
@@ -45,10 +46,16 @@ def credential_exists() -> bool:
 
 
 def update_upload_preference(args: dict[str, str]) -> bool:
-  """Update the upload preference and return whether upload is requested by the
+  """Update the upload preference and return whether upload is requested.
 
-  user. If True, ResultDB uploads will be enabled always, and AnTS uploads will
+  If True, ResultDB uploads will be enabled always, and AnTS uploads will
   be enabled only if credential_exists().
+
+  Args:
+      args: Dict of arguments passed to atest.
+
+  Returns:
+      True if upload is requested by user, False otherwise.
   """
   config_folder_path = atest_utils.get_config_folder()
   config_folder_path.mkdir(parents=True, exist_ok=True)
@@ -116,7 +123,7 @@ def is_background_upload_enabled(args: dict[str, str]) -> bool:
 
 def do_upload_flow(
     extra_args: dict[str, str], invocation_properties: dict[str, str] = None
-) -> tuple:
+) -> tuple[Any, dict[str, Any]]:
   """Run upload flow.
 
   Asking user's decision and do the related steps.
@@ -126,12 +133,12 @@ def do_upload_flow(
       invocation_properties: Additional invocation properties to write into the
         invocation.
 
-  Return:
+  Returns:
       A tuple of credential object and invocation information dict.
   """
   invocation_properties = invocation_properties or {}
   return atest_gcp_utils.do_upload_flow(
-      extra_args, lambda cred: BuildClient(cred), invocation_properties
+      extra_args, BuildClient, invocation_properties
   )
 
 
@@ -148,6 +155,8 @@ class BuildClient:
 
     Args:
         creds: An oauth2client.OAuth2Credentials instance.
+        api_version: The storage API version string.
+        url: The discovery service URL string.
     """
     self.creds = creds
     http_auth = creds.authorize(httplib2.Http())
@@ -172,6 +181,9 @@ class BuildClient:
 
     Args:
         branch: A string of branch name to query.
+
+    Returns:
+        The branch BuildInfo response dict, or empty string if not found.
     """
     query_branch = ''
     try:
@@ -265,6 +277,7 @@ class BuildClient:
             ]
         ),
     }
+    ants_v4_helper.log_shadow_invocation_insert(invocation)
     return self.client.invocation().insert(body=invocation).execute()
 
   def update_invocation(self, invocation):
@@ -315,6 +328,7 @@ class BuildClient:
             invocations,
         )
         invocation['revision'] = latest_revision
+    ants_v4_helper.log_shadow_invocation_update(invocation)
     return (
         self.client.invocation()
         .update(resourceId=invocation['invocationId'], body=invocation)
@@ -326,6 +340,9 @@ class BuildClient:
 
     Args:
         invocation_id: A string of invocation id to query.
+
+    Returns:
+        The invocation dict object.
     """
     return self.client.invocation().get(resourceId=invocation_id).execute()
 
@@ -339,6 +356,7 @@ class BuildClient:
         the workunit object.
     """
     workunit = {'invocationId': invocation_record['invocationId']}
+    ants_v4_helper.log_shadow_workunit_insert(workunit)
     return self.client.workunit().insert(body=workunit).execute()
 
   def insert_test_result(self, body):
@@ -350,6 +368,7 @@ class BuildClient:
     Returns:
         the test result object.
     """
+    ants_v4_helper.log_shadow_testresult_insert(body)
     return self.client.testresult().insert(body=body).execute()
 
   def insert_log_association(self, body):
