@@ -28,6 +28,7 @@ from atest import constants
 from atest import result_reporter
 from atest import result_reporter_unittest
 from atest import unittest_constants
+from atest.logstorage import records
 from atest.mobly.test_result_uploaders import ants_test_result_uploader
 from atest.mobly.test_result_uploaders import resultdb_test_result_uploader
 from atest.test_finders import test_info
@@ -72,25 +73,30 @@ class AntsTestResultUploaderUnittests(unittest.TestCase):
         'atest.logstorage.logstorage_utils.BuildClient', autospec=True
     ).start()
     self.mock_build_client.return_value.client = mock.Mock()
-    self.mock_build_client.return_value.insert_work_unit.return_value = {
-        'id': 'WU00001',
-        'runCount': 0,
-    }
+    self.mock_build_client.return_value.insert_work_unit.return_value = (
+        records.WorkUnitRecord.from_dict({'id': 'WU00001', 'runCount': 0})
+    )
     self.patchers.append(self.mock_build_client)
     for patcher in self.patchers[:-1]:
       patcher.start()
     self.uploader = ants_test_result_uploader.AntsTestResultUploader(
         {}, user_enabled_upload=True,
     )
-    self.uploader._root_workunit = {'id': 'WU00001', 'runCount': 0}
-    self.uploader._current_workunit = {'id': 'WU00010'}
+    self.uploader._root_workunit = records.WorkUnitRecord.from_dict(
+        {'id': 'WU00001', 'runCount': 0}
+    )
+    self.uploader._current_workunit = records.WorkUnitRecord.from_dict(
+        {'id': 'WU00010'}
+    )
 
   def tearDown(self) -> None:
     mock.patch.stopall()
 
   def test_start_new_workunit(self):
     """Tests that start_new_workunit sets correct workunit fields."""
-    self.uploader._build_client.insert_work_unit.return_value = {}
+    self.uploader._build_client.insert_work_unit.return_value = (
+        records.WorkUnitRecord.from_dict({})
+    )
     self.uploader.start_new_workunit()
 
     self.assertEqual(

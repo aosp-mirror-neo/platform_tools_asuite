@@ -15,15 +15,14 @@
 
 from __future__ import print_function
 
+from collections.abc import Callable
 import getpass
 import logging
 import os
-import pathlib
-from pathlib import Path
-from socket import socket
+import socket
 import subprocess
 import time
-from typing import Any, Callable
+from typing import Any
 import uuid
 
 from atest import atest_utils
@@ -156,7 +155,7 @@ class GCPHelper:
     # Get a free port on demand.
     port = None
     while not port or port < 10000:
-      with socket() as local_socket:
+      with socket.socket() as local_socket:
         local_socket.bind(('', 0))
         _, port = local_socket.getsockname()
     _localhost_port = port
@@ -173,9 +172,7 @@ class GCPHelper:
 
   @staticmethod
   def _get_sso_access_token():
-    """Use stubby command line to exchange corp sso to a scoped oauth
-
-    token.
+    """Use stubby command line to exchange corp sso to a scoped oauth token.
 
     Returns:
         A token string.
@@ -198,14 +195,17 @@ class GCPHelper:
     ).stdout.split('"')[1]
 
 
-# TODO: The usage of build_client should be removed from this method because
-# it's not related to this module. For now, we temporarily declare the return
-# type hint for build_client_creator to be Any to avoid circular importing.
+# pylint: disable=g-bad-todo
+# TODO: The usage of build_client should be removed from this
+# method because it's not related to this module. For now, we temporarily
+# declare the return type hint for build_client_creator to be Any to avoid
+# circular importing.
+# pylint: enable=g-bad-todo
 def do_upload_flow(
     extra_args: dict[str, str],
-    build_client_creator: Callable,
+    build_client_creator: Callable[..., Any],
     invocation_properties: dict[str, str] = None,
-) -> tuple:
+) -> tuple[Any, ...]:
   """Run upload flow.
 
   Asking user's decision and do the related steps.
@@ -213,11 +213,10 @@ def do_upload_flow(
   Args:
       extra_args: Dict of extra args to add to test run.
       build_client_creator: A function that takes a credential and returns a
-        BuildClient object.
-      invocation_properties: Additional invocation properties to write into the
-        invocation.
+        build client object.
+      invocation_properties: Additional properties to write to invocation.
 
-  Return:
+  Returns:
       A tuple of credential object and invocation information dict.
   """
   invocation_properties = invocation_properties or {}
@@ -237,8 +236,8 @@ def do_upload_flow(
         detect_type=DetectType.UPLOAD_PREPARE_MS,
         result=int((time.time() - prepare_upload_start) * 1000),
     )
-    extra_args[constants.INVOCATION_ID] = inv['invocationId']
-    extra_args[constants.WORKUNIT_ID] = workunit['id']
+    extra_args[constants.INVOCATION_ID] = inv.invocation_id
+    extra_args[constants.WORKUNIT_ID] = workunit.work_unit_id
     extra_args[constants.LOCAL_BUILD_ID] = local_build_id
     extra_args[constants.BUILD_TARGET] = build_target
     if not os.path.exists(os.path.dirname(constants.TOKEN_FILE_PATH)):
@@ -268,11 +267,11 @@ def _prepare_data(client, invocation_properties: dict[str, str]):
   """Prepare data for build api using.
 
   Args:
-      build_client: The logstorage_utils.BuildClient object.
+      client: The logstorage_utils.BuildClient object.
       invocation_properties: Additional invocation properties to write into the
         invocation.
 
-  Return:
+  Returns:
       invocation and workunit object.
       build id and build target of local build.
   """
@@ -296,7 +295,7 @@ def _get_branch(build_client):
   Args:
       build_client: The build client object.
 
-  Return:
+  Returns:
       "git_main" in internal git, "aosp-main" otherwise.
   """
   default_branch = 'git_main' if constants.CREDENTIAL_FILE_NAME else 'aosp-main'
@@ -312,7 +311,7 @@ def _get_target(branch, build_client):
       branch: The branch want to check.
       build_client: The build client object.
 
-  Return:
+  Returns:
       The matched build target, "aosp_x86_64-trunk_staging-userdebug"
       otherwise.
   """
