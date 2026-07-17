@@ -24,6 +24,7 @@ from unittest import mock
 
 from atest import constants
 from atest.logstorage import atest_gcp_utils
+from atest.logstorage import records
 
 
 class AtestGcpUtilsUnittests(unittest.TestCase):
@@ -37,8 +38,8 @@ class AtestGcpUtilsUnittests(unittest.TestCase):
     fake_creds = mock.Mock()
     fake_creds.token_response = {'access_token': 'fake_token'}
     mock_request.return_value = fake_creds
-    fake_inv = {'invocationId': 'inv_id'}
-    fake_workunit = {'id': 'workunit_id'}
+    fake_inv = records.InvocationRecord.from_dict({'invocationId': 'inv_id'})
+    fake_workunit = records.WorkUnitRecord.from_dict({'id': 'workunit_id'})
     fake_local_build_id = 'L1234567'
     fake_build_target = 'build_target'
     mock_prepare.return_value = (
@@ -55,10 +56,10 @@ class AtestGcpUtilsUnittests(unittest.TestCase):
     self.assertEqual(fake_creds, creds)
     self.assertEqual(fake_inv, inv)
     self.assertEqual(
-        fake_extra_args[constants.INVOCATION_ID], fake_inv['invocationId']
+        fake_extra_args[constants.INVOCATION_ID], fake_inv.invocation_id
     )
     self.assertEqual(
-        fake_extra_args[constants.WORKUNIT_ID], fake_workunit['id']
+        fake_extra_args[constants.WORKUNIT_ID], fake_workunit.work_unit_id
     )
     self.assertEqual(
         fake_extra_args[constants.LOCAL_BUILD_ID], fake_local_build_id

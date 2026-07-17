@@ -28,6 +28,7 @@ from atest import rollout_control
 from atest.logstorage import ants_v4_client
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
+from atest.logstorage import records
 from atest.metrics import metrics_base
 from googleapiclient.discovery import build
 import httplib2
@@ -278,7 +279,8 @@ class BuildClient:
         ),
     }
     ants_v4_helper.log_shadow_invocation_insert(invocation)
-    return self.client.invocation().insert(body=invocation).execute()
+    v3_res = self.client.invocation().insert(body=invocation).execute()
+    return records.InvocationRecord.from_v3_dict(v3_res)
 
   def update_invocation(self, invocation):
     """Insert a build invocation record.
@@ -289,6 +291,11 @@ class BuildClient:
     Returns:
         A invocation object.
     """
+    inv = (
+        invocation
+        if isinstance(invocation, records.InvocationRecord)
+        else records.InvocationRecord.from_v3_dict(invocation)
+    )
     # Because invocation revision will be update by TF, we need to fetch
     # latest invocation revision to update status correctly.
     count = 0
@@ -296,7 +303,7 @@ class BuildClient:
     while count < 5:
       invocations = (
           self.client.invocation()
-          .list(invocationId=invocation['invocationId'], maxResults=10)
+          .list(invocationId=inv.invocation_id, maxResults=10)
           .execute()
           .get('invocations', [])
       )
@@ -309,15 +316,15 @@ class BuildClient:
         if hasattr(self, 'creds') and self.creds:
           v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
           v4_invs = v4_client.list_invocations(
-              invocation['invocationId'], max_results=10
+              inv.invocation_id, max_results=10
           ).get('invocations', [])
           ants_v4_helper.compare_invocation_list_responses(
-              invocation['invocationId'], invocations, v4_invs
+              inv.invocation_id, invocations, v4_invs
           )
       except Exception as list_e:  # pylint: disable=broad-exception-caught
         logging.warning(
             '[AnTS Dual Read Error] Failed V4 list_invocations for %s: %s',
-            invocation['invocationId'],
+            inv.invocation_id,
             list_e,
         )
       latest_revision = invocations[-1].get('revision', '')
@@ -327,13 +334,14 @@ class BuildClient:
             latest_revision,
             invocations,
         )
-        invocation['revision'] = latest_revision
-    ants_v4_helper.log_shadow_invocation_update(invocation)
-    return (
+        inv.revision = str(latest_revision)
+    ants_v4_helper.log_shadow_invocation_update(inv.to_dict())
+    v3_res = (
         self.client.invocation()
-        .update(resourceId=invocation['invocationId'], body=invocation)
+        .update(resourceId=inv.invocation_id, body=inv.to_dict())
         .execute()
     )
+    return records.InvocationRecord.from_v3_dict(v3_res)
 
   def get_invocation(self, invocation_id):
     """Get invocation for specific invocation_id.
@@ -344,7 +352,8 @@ class BuildClient:
     Returns:
         The invocation dict object.
     """
-    return self.client.invocation().get(resourceId=invocation_id).execute()
+    v3_res = self.client.invocation().get(resourceId=invocation_id).execute()
+    return records.InvocationRecord.from_v3_dict(v3_res)
 
   def insert_work_unit(self, invocation_record):
     """Insert a workunit record.
@@ -357,7 +366,8 @@ class BuildClient:
     """
     workunit = {'invocationId': invocation_record['invocationId']}
     ants_v4_helper.log_shadow_workunit_insert(workunit)
-    return self.client.workunit().insert(body=workunit).execute()
+    v3_res = self.client.workunit().insert(body=workunit).execute()
+    return records.WorkUnitRecord.from_v3_dict(v3_res)
 
   def insert_test_result(self, body):
     """Insert a test result record.

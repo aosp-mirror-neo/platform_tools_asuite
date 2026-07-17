@@ -118,8 +118,8 @@ class ReplayEngine:
       )
       self._invocation_id = configuration[constants.INVOCATION_ID]
       self._workunit_id = configuration[constants.WORKUNIT_ID]
-      self._local_build_id = self._invocation_data['primaryBuild']['buildId']
-      self._build_target = self._invocation_data['primaryBuild']['buildTarget']
+      self._local_build_id = self._invocation_data.build_id
+      self._build_target = self._invocation_data.build_target
     else:
       # Fetch existing invocation data to have primaryBuild info for legacy
       # calls.
@@ -143,8 +143,8 @@ class ReplayEngine:
     self._legacy_test_result_id = (
         self._client_legacy.client.testresult()
         .insert(
-            buildId=self._invocation_data['primaryBuild']['buildId'],
-            target=self._invocation_data['primaryBuild']['buildTarget'],
+            buildId=self._invocation_data.build_id,
+            target=self._invocation_data.build_target,
             attemptId='latest',
             body={'status': 'completePass'},
         )
