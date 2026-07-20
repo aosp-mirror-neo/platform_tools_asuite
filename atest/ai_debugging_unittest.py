@@ -168,7 +168,7 @@ class AIDebuggingUnittest(unittest.TestCase):
         'conversation_id': '123-abc',
         'response': (
             'Some raw text {\n'
-            '  "summary": "This is summary",\n'
+            '  "summary": "This is summary\nwith raw newline",\n'
             '  "full_analysis": {\n'
             '    "potential_root_causes": [\n'
             '      {\n'
@@ -177,7 +177,7 @@ class AIDebuggingUnittest(unittest.TestCase):
             '      }\n'
             '    ]\n'
             '  }\n'
-            '}'
+            '}\nSome trailing text with bracket: :-}'
         ),
     })
 
@@ -185,7 +185,7 @@ class AIDebuggingUnittest(unittest.TestCase):
     ai_debugging._print_analysis(stdout_json, out)
     output = out.getvalue()
 
-    self.assertIn('c(Summary:) This is summary', output)
+    self.assertIn('c(Summary:) This is summary\nwith raw newline', output)
     self.assertIn('c(Root Cause:) Diagnosed root cause', output)
     self.assertIn('c(Explanation:) Evidence details', output)
     self.assertIn('m(To resume this conversation to analyze further, apply fixes, and more, run:)', output)

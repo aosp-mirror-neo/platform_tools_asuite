@@ -260,10 +260,9 @@ def _print_analysis(stdout: str, out_stream) -> None:
     response_str = outer_data.get('response', '')
 
     start = response_str.find('{')
-    end = response_str.rfind('}')
-    if start != -1 and end != -1:
-      inner_json_str = response_str[start:end + 1]
-      inner_data = json.loads(inner_json_str)
+    if start != -1:
+      decoder = json.JSONDecoder(strict=False)
+      inner_data, _ = decoder.raw_decode(response_str[start:])
 
       summary = inner_data.get('summary')
       if summary:
