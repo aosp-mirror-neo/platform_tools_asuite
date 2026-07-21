@@ -191,7 +191,9 @@ class DetectType(IntEnum):
   ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK = 81
   # Whether AnTS V4 WorkUnit.Insert write failed and fell back to V3.
   ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK = 82
-  # Next expansion: 83
+  # AnTS V4 dual read mismatch metric (result=1: Get, result=2: List).
+  ANTS_V4_INVOCATION_READ_MISMATCH = 83
+  # Next expansion: 84
 
 
 @unique

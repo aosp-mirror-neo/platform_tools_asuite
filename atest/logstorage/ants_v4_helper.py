@@ -18,7 +18,9 @@
 # migration is complete.
 
 import logging
+from atest import atest_enum
 from atest.logstorage import converters
+from atest.metrics import metrics
 from atest.proto.antsv4 import ants_common_pb2
 from atest.proto.antsv4 import invocation_pb2
 from atest.proto.antsv4 import test_artifact_pb2
@@ -95,6 +97,10 @@ def compare_invocation_responses(invocation_id, v3_res, v4_res):
         invocation_id,
         '; '.join(mismatches),
     )
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
+        result=1,
+    )
   else:
     logging.info(
         '[AnTS Dual Read OK] Invocation %s matched between V3 and V4',
@@ -113,6 +119,10 @@ def compare_invocation_list_responses(invocation_id, v3_list, v4_list):
         invocation_id,
         len(v3_items),
         len(v4_items),
+    )
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
+        result=2,
     )
     return
 
