@@ -405,8 +405,40 @@ class BuildClient:
     """
     workunit = {'invocationId': invocation_record['invocationId']}
     ants_v4_helper.log_shadow_workunit_insert(workunit)
-    v3_res = self.client.workunit().insert(body=workunit).execute()
-    return records.WorkUnitRecord.from_v3_dict(v3_res)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_work_unit_dict(workunit)
+        v4_response = v4_client.insert_work_unit(v4_body)
+        logging.info('[AnTS V4] Success inserting work unit.')
+        return records.WorkUnitRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] insert_work_unit encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] insert_work_unit failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK,
+            result=1,
+        )
+        v3_res = self.client.workunit().insert(body=workunit).execute()
+        return records.WorkUnitRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = self.client.workunit().insert(body=workunit).execute()
+      return records.WorkUnitRecord.from_v3_dict(v3_res)
 
   def insert_test_result(self, body):
     """Insert a test result record.
