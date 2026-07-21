@@ -19,9 +19,12 @@ import logging
 import os
 import subprocess
 import sys
+import time
 
 from atest import atest_utils as au
 from atest import constants
+from atest.atest_enum import AiDebuggingStat, DetectType
+from atest.metrics import metrics
 
 # The officially supported corp version of Jetski CLI
 JETSKI_BINARY = '/google/bin/releases/jetski-devs/tools/cli'
@@ -296,6 +299,7 @@ def _print_analysis(stdout: str, out_stream) -> None:
     print(f'\n{au.mark_magenta(msg)}\n{resume_cmd}', file=out_stream)
 
   print('', file=out_stream)
+  return success
 
 
 def auto_debug_failures(failed_results, log_path: str, out_stream):
@@ -329,11 +333,25 @@ def auto_debug_failures(failed_results, log_path: str, out_stream):
       file=out_stream,
   )
 
+  start_time = time.time()
+  success = False
   try:
     stdout = _run_analysis(prompt, build_top)
-    _print_analysis(stdout, out_stream)
+    duration_ms = int((time.time() - start_time) * 1000)
+    metrics.LocalDetectEvent(
+        detect_type=DetectType.AI_DEBUGGING_DURATION_MS, result=duration_ms
+    )
+    success = _print_analysis(stdout, out_stream)
   except Exception as e:
     print(
         au.mark_red(f'\nFailed to run Jetski analysis: {e}'),
         file=out_stream,
+    )
+  finally:
+    status = (
+        AiDebuggingStat.ANALYSIS_SUCCESS if success
+        else AiDebuggingStat.ANALYSIS_FAILURE
+    )
+    metrics.LocalDetectEvent(
+        detect_type=DetectType.AI_DEBUGGING_STAT, result=status
     )

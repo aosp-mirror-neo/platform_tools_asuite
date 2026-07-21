@@ -203,15 +203,17 @@ class AIDebuggingUnittest(unittest.TestCase):
   @mock.patch('atest.atest_utils.is_agentic_invocation', return_value=False)
   @mock.patch('os.path.exists', return_value=True)
   @mock.patch('os.environ.get', return_value='/build_top')
+  @mock.patch('atest.ai_debugging.metrics.LocalDetectEvent')
   @mock.patch('atest.ai_debugging._build_prompt')
   @mock.patch('atest.ai_debugging._run_analysis')
   @mock.patch('atest.ai_debugging._print_analysis')
   def test_auto_debug_failures_run(
-      self, mock_print, mock_run, mock_build, *args
+      self, mock_print, mock_run, mock_build, mock_local_detect, *args
   ):
-    """Test auto_debug_failures executes full flow."""
+    """Test auto_debug_failures executes full flow and logs metrics."""
     mock_build.return_value = 'prompt'
     mock_run.return_value = 'stdout'
+    mock_print.return_value = True
 
     failures = [mock.MagicMock()]
     ai_debugging.auto_debug_failures(failures, '/log_path', mock.MagicMock())
@@ -219,6 +221,43 @@ class AIDebuggingUnittest(unittest.TestCase):
     mock_build.assert_called_once_with(failures, '/log_path', '/build_top')
     mock_run.assert_called_once_with('prompt', '/build_top')
     mock_print.assert_called_once_with('stdout', mock.ANY)
+
+    # Expect 2 calls to LocalDetectEvent (ANALYSIS_SUCCESS and duration)
+    self.assertEqual(mock_local_detect.call_count, 2)
+    mock_local_detect.assert_any_call(
+        detect_type=ai_debugging.DetectType.AI_DEBUGGING_STAT,
+        result=ai_debugging.AiDebuggingStat.ANALYSIS_SUCCESS,
+    )
+    duration_calls = [
+        c for c in mock_local_detect.call_args_list
+        if c.kwargs.get('detect_type') == ai_debugging.DetectType.AI_DEBUGGING_DURATION_MS
+    ]
+    self.assertEqual(len(duration_calls), 1)
+    self.assertGreaterEqual(duration_calls[0].kwargs.get('result'), 0)
+
+  @mock.patch('atest.atest_utils.is_agentic_invocation', return_value=False)
+  @mock.patch('os.path.exists', return_value=True)
+  @mock.patch('os.environ.get', return_value='/build_top')
+  @mock.patch('atest.ai_debugging.metrics.LocalDetectEvent')
+  @mock.patch('atest.ai_debugging._build_prompt')
+  @mock.patch('atest.ai_debugging._run_analysis')
+  @mock.patch('atest.ai_debugging._print_analysis')
+  def test_auto_debug_failures_metrics_on_failure(
+      self, mock_print, mock_run, mock_build, mock_local_detect, *args
+  ):
+    """Test metrics are logged correctly on analysis failure."""
+    mock_build.return_value = 'prompt'
+    mock_run.side_effect = Exception('run failed')
+
+    failures = [mock.MagicMock()]
+    ai_debugging.auto_debug_failures(failures, '/log_path', mock.MagicMock())
+
+    # Expect 1 call to LocalDetectEvent (ANALYSIS_FAILURE)
+    self.assertEqual(mock_local_detect.call_count, 1)
+    mock_local_detect.assert_any_call(
+        detect_type=ai_debugging.DetectType.AI_DEBUGGING_STAT,
+        result=ai_debugging.AiDebuggingStat.ANALYSIS_FAILURE,
+    )
 
 
 if __name__ == '__main__':
