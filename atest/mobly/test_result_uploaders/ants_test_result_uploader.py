@@ -118,9 +118,7 @@ class AntsTestResultUploader:
     workunit['schedulerState'] = 'completed'
     logging.debug('Finalizing workunit: %s', workunit)
     ants_v4_helper.log_shadow_workunit_update(workunit)
-    self._build_client.client.workunit().update(
-        resourceId=workunit['id'], body=workunit
-    )
+    self._build_client.update_work_unit(workunit['id'], workunit)
     if workunit is not self._root_workunit:
       self._root_workunit['runCount'] += 1
 

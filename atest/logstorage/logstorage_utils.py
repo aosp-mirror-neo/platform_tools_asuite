@@ -375,12 +375,50 @@ class BuildClient:
         )
         inv.revision = str(latest_revision)
     ants_v4_helper.log_shadow_invocation_update(inv.to_dict())
-    v3_res = (
-        self.client.invocation()
-        .update(resourceId=inv.invocation_id, body=inv.to_dict())
-        .execute()
-    )
-    return records.InvocationRecord.from_v3_dict(v3_res)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_invocation_dict(inv.to_dict())
+        v4_response = v4_client.update_invocation(inv.invocation_id, v4_body)
+        logging.info(
+            '[AnTS V4] Success updating invocation %s.', inv.invocation_id
+        )
+        return records.InvocationRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] update_invocation encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] update_invocation failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_UPDATE_WRITE_FALLBACK,
+            result=1,
+        )
+        v3_res = (
+            self.client.invocation()
+            .update(resourceId=inv.invocation_id, body=inv.to_dict())
+            .execute()
+        )
+        return records.InvocationRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = (
+          self.client.invocation()
+          .update(resourceId=inv.invocation_id, body=inv.to_dict())
+          .execute()
+      )
+      return records.InvocationRecord.from_v3_dict(v3_res)
 
   def get_invocation(self, invocation_id):
     """Get invocation for specific invocation_id.
@@ -438,6 +476,60 @@ class BuildClient:
         return records.WorkUnitRecord.from_v3_dict(v3_res)
     else:
       v3_res = self.client.workunit().insert(body=workunit).execute()
+      return records.WorkUnitRecord.from_v3_dict(v3_res)
+
+  def update_work_unit(self, work_unit_id, body):
+    """Update a work unit record.
+
+    Args:
+        work_unit_id: The work unit ID.
+        body: The work unit record dict.
+
+    Returns:
+        the work unit object record.
+    """
+    ants_v4_helper.log_shadow_workunit_update(body)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_work_unit_dict(body)
+        v4_response = v4_client.update_work_unit(work_unit_id, v4_body)
+        logging.info('[AnTS V4] Success updating work unit %s.', work_unit_id)
+        return records.WorkUnitRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] update_work_unit encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] update_work_unit failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_UPDATE_WRITE_FALLBACK,
+            result=1,
+        )
+        v3_res = (
+            self.client.workunit()
+            .update(resourceId=work_unit_id, body=body)
+            .execute()
+        )
+        return records.WorkUnitRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = (
+          self.client.workunit()
+          .update(resourceId=work_unit_id, body=body)
+          .execute()
+      )
       return records.WorkUnitRecord.from_v3_dict(v3_res)
 
   def insert_test_result(self, body):
