@@ -312,3 +312,12 @@ fast_run_banner_display = RolloutControlledFeature(
     env_control_flag='FAST_RUN_BANNER_DISPLAY',
     feature_id=9,
 )
+
+write_to_ants_v4 = RolloutControlledFeature(
+    name='Write to AnTS V4 instead of AnTS V3',
+    rollout_percentage=10,
+    env_control_flag='WRITE_TO_ANTS_V4',
+    feature_id=10,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+    print_message='Uploading test results directly to AnTS V4.',
+)

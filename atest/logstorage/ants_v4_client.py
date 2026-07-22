@@ -94,6 +94,12 @@ class AntsV4Client:
           f"{content.decode('utf-8') if content else ''}"
       )
 
+  def _wrap_body(self, body):
+    """Wrap entity payload in {'body': body} for OnePlatform RPCs."""
+    if isinstance(body, dict) and 'body' in body:
+      return body
+    return {'body': body}
+
   # --- Invocation Service ---
 
   def get_invocation(self, invocation_id):
@@ -104,7 +110,7 @@ class AntsV4Client:
 
   def insert_invocation(self, body):
     """Register a new invocation."""
-    return self._request('POST', '/v4/invocations', body=body)
+    return self._request('POST', '/v4/invocations', body=self._wrap_body(body))
 
   def list_invocations(self, invocation_id, max_results=10):
     """List invocations matching an ID."""
@@ -116,7 +122,9 @@ class AntsV4Client:
 
   def update_invocation(self, invocation_id, body):
     """Update an invocation."""
-    return self._request('PUT', f'/v4/invocations/{invocation_id}', body=body)
+    return self._request(
+        'PUT', f'/v4/invocations/{invocation_id}', body=self._wrap_body(body)
+    )
 
   # --- WorkUnit Service ---
 
@@ -126,7 +134,7 @@ class AntsV4Client:
 
   def insert_work_unit(self, body):
     """Insert a work unit."""
-    return self._request('POST', '/v4/workunits', body=body)
+    return self._request('POST', '/v4/workunits', body=self._wrap_body(body))
 
   def list_work_units(self, invocation_id, max_results=1000):
     """List work units for an invocation."""
@@ -138,7 +146,9 @@ class AntsV4Client:
 
   def update_work_unit(self, work_unit_id, body):
     """Update a work unit."""
-    return self._request('PUT', f'/v4/workunits/{work_unit_id}', body=body)
+    return self._request(
+        'PUT', f'/v4/workunits/{work_unit_id}', body=self._wrap_body(body)
+    )
 
   # --- TestResult Service ---
 
@@ -148,7 +158,7 @@ class AntsV4Client:
 
   def insert_test_result(self, body):
     """Insert a single test result."""
-    return self._request('POST', '/v4/tests', body=body)
+    return self._request('POST', '/v4/tests', body=self._wrap_body(body))
 
   def list_test_results(self, invocation_id, max_results=1000):
     """List test results for an invocation."""
@@ -160,15 +170,21 @@ class AntsV4Client:
 
   def batch_insert_test_results(self, body):
     """Batch insert test results."""
-    return self._request('POST', '/v4/tests/batchInsert', body=body)
+    return self._request(
+        'POST', '/v4/tests/batchInsert', body=self._wrap_body(body)
+    )
 
   def bulk_insert_test_results(self, body):
     """Bulk insert test results."""
-    return self._request('POST', '/v4/tests/bulkInsert', body=body)
+    return self._request(
+        'POST', '/v4/tests/bulkInsert', body=self._wrap_body(body)
+    )
 
   def update_test_result(self, test_result_id, body):
     """Update an existing test result."""
-    return self._request('PUT', f'/v4/tests/{test_result_id}', body=body)
+    return self._request(
+        'PUT', f'/v4/tests/{test_result_id}', body=self._wrap_body(body)
+    )
 
   # --- TestArtifact Service ---
 

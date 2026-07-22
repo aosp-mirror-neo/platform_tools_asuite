@@ -14,10 +14,12 @@
 
 """Converters for translating AnTS V3 API payloads to AnTS V4 Protos."""
 
+from typing import Any
 from atest.proto.antsv4 import ants_common_pb2
 from atest.proto.antsv4 import invocation_pb2
 from atest.proto.antsv4 import test_result_pb2
 from atest.proto.antsv4 import work_unit_pb2
+from google.protobuf import json_format
 
 
 def to_v4_invocation(v3_dict):
@@ -136,3 +138,44 @@ def to_v4_test_result(v3_dict):
     proto.debug_info.trace = str(di.get('trace') or '')
 
   return proto
+
+
+def to_v4_invocation_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
+  """Convert V3 invocation dictionary to V4 Invocation dict for REST API."""
+  proto = to_v4_invocation(v3_dict)
+  return json_format.MessageToDict(proto, preserving_proto_field_name=False)
+
+
+def to_v3_invocation_dict(v4_dict: dict[str, Any] | None) -> dict[str, Any]:
+  """Normalize V4 invocation response dictionary into V3 format."""
+  if not v4_dict:
+    return {}
+  v3_dict = dict(v4_dict)
+  if 'invocation_id' in v4_dict and 'invocationId' not in v3_dict:
+    v3_dict['invocationId'] = v4_dict['invocation_id']
+  elif 'invocationId' in v4_dict and 'invocation_id' not in v3_dict:
+    v3_dict['invocation_id'] = v4_dict['invocationId']
+  return v3_dict
+
+
+def to_v4_work_unit_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
+  """Convert V3 work unit dictionary to V4 WorkUnit dict for REST API."""
+  proto = to_v4_work_unit(v3_dict)
+  return json_format.MessageToDict(proto, preserving_proto_field_name=False)
+
+
+def to_v3_work_unit_dict(v4_dict: dict[str, Any] | None) -> dict[str, Any]:
+  """Normalize V4 work unit response dictionary into V3 format."""
+  if not v4_dict:
+    return {}
+  v3_dict = dict(v4_dict)
+  if 'invocation_id' in v4_dict and 'invocationId' not in v3_dict:
+    v3_dict['invocationId'] = v4_dict['invocation_id']
+  elif 'invocationId' in v4_dict and 'invocation_id' not in v3_dict:
+    v3_dict['invocation_id'] = v4_dict['invocationId']
+  if 'parent_id' in v4_dict and 'parentId' not in v3_dict:
+    v3_dict['parentId'] = v4_dict['parent_id']
+  elif 'parentId' in v4_dict and 'parent_id' not in v3_dict:
+    v3_dict['parent_id'] = v4_dict['parentId']
+  return v3_dict
+

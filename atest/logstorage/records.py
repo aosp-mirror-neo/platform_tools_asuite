@@ -93,8 +93,17 @@ class InvocationRecord(_AnTSRecordBase):
     result = dict(self.raw_data) if self.raw_data else {}
     if self.invocation_id or 'invocationId' in result:
       result['invocationId'] = self.invocation_id
-    if self.build_id or self.build_target or self.branch or 'primaryBuild' in result:
-      pb = dict(result.get('primaryBuild', {})) if isinstance(result.get('primaryBuild'), dict) else {}
+    if (
+        self.build_id
+        or self.build_target
+        or self.branch
+        or 'primaryBuild' in result
+    ):
+      pb = (
+          dict(result.get('primaryBuild', {}))
+          if isinstance(result.get('primaryBuild'), dict)
+          else {}
+      )
       if self.build_id or 'buildId' in pb:
         pb['buildId'] = self.build_id
       if self.build_target or 'buildTarget' in pb:
@@ -127,6 +136,28 @@ class InvocationRecord(_AnTSRecordBase):
       setattr(self, key, str(value))
     elif key in ('schedulerState', 'scheduler_state'):
       self.scheduler_state = str(value)
+
+  def update(self, other: Any = None, **kwargs: Any) -> None:
+    """Update fields and raw_data like a dict."""
+    if other is not None:
+      if hasattr(other, 'items'):
+        for k, v in other.items():
+          self[k] = v
+      elif hasattr(other, 'keys'):
+        for k in other.keys():
+          self[k] = other[k]
+      else:
+        for k, v in other:
+          self[k] = v
+    for k, v in kwargs.items():
+      self[k] = v
+
+  def __eq__(self, other: Any) -> bool:
+    if isinstance(other, dict):
+      return self.to_dict() == other
+    if isinstance(other, InvocationRecord):
+      return self.to_dict() == other.to_dict()
+    return False
 
 
 @dataclasses.dataclass(eq=False)
@@ -186,4 +217,3 @@ class WorkUnitRecord(_AnTSRecordBase):
       self.name = str(value)
     elif hasattr(self, key):
       setattr(self, key, str(value))
-

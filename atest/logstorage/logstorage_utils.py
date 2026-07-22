@@ -22,13 +22,16 @@ import time
 from typing import Any
 import uuid
 
+from atest import atest_enum
 from atest import atest_utils
 from atest import constants
 from atest import rollout_control
 from atest.logstorage import ants_v4_client
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
+from atest.logstorage import converters
 from atest.logstorage import records
+from atest.metrics import metrics
 from atest.metrics import metrics_base
 from googleapiclient.discovery import build
 import httplib2
@@ -235,7 +238,9 @@ class BuildClient:
     )
 
   def insert_invocation(
-      self, build_record: dict[str, str], invocation_properties: dict[str, str]
+      self,
+      build_record: dict[str, Any],
+      invocation_properties: dict[str, str] | None = None,
   ):
     """Insert a build invocation record.
 
@@ -247,6 +252,8 @@ class BuildClient:
     Returns:
         A build invocation object.
     """
+    if invocation_properties is None:
+      invocation_properties = {}
     sponge_invocation_id = str(uuid.uuid4())
     user_email = metrics_base.get_user_email()
     invocation = {
@@ -279,8 +286,40 @@ class BuildClient:
         ),
     }
     ants_v4_helper.log_shadow_invocation_insert(invocation)
-    v3_res = self.client.invocation().insert(body=invocation).execute()
-    return records.InvocationRecord.from_v3_dict(v3_res)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_invocation_dict(invocation)
+        v4_response = v4_client.insert_invocation(v4_body)
+        logging.info('[AnTS V4] Success inserting invocation.')
+        return records.InvocationRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] insert_invocation encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] insert_invocation failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK,
+            result=1,
+        )
+        v3_res = self.client.invocation().insert(body=invocation).execute()
+        return records.InvocationRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = self.client.invocation().insert(body=invocation).execute()
+      return records.InvocationRecord.from_v3_dict(v3_res)
 
   def update_invocation(self, invocation):
     """Insert a build invocation record.
@@ -366,8 +405,40 @@ class BuildClient:
     """
     workunit = {'invocationId': invocation_record['invocationId']}
     ants_v4_helper.log_shadow_workunit_insert(workunit)
-    v3_res = self.client.workunit().insert(body=workunit).execute()
-    return records.WorkUnitRecord.from_v3_dict(v3_res)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_work_unit_dict(workunit)
+        v4_response = v4_client.insert_work_unit(v4_body)
+        logging.info('[AnTS V4] Success inserting work unit.')
+        return records.WorkUnitRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] insert_work_unit encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] insert_work_unit failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK,
+            result=1,
+        )
+        v3_res = self.client.workunit().insert(body=workunit).execute()
+        return records.WorkUnitRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = self.client.workunit().insert(body=workunit).execute()
+      return records.WorkUnitRecord.from_v3_dict(v3_res)
 
   def insert_test_result(self, body):
     """Insert a test result record.

@@ -15,8 +15,8 @@
 """Unit tests for ants_v4_client."""
 
 import unittest
-import uuid
 from unittest import mock
+import uuid
 from atest.logstorage import ants_v4_client
 
 
@@ -59,7 +59,7 @@ class AntsV4ClientTest(unittest.TestCase):
     self.mock_http.request.assert_called_once_with(
         'https://androidteststorage.pa.googleapis.com/v4/invocations',
         method='POST',
-        body='{"test": "data"}',
+        body='{"body": {"test": "data"}}',
         headers={'Content-Type': 'application/json'},
     )
 
@@ -76,7 +76,7 @@ class AntsV4ClientTest(unittest.TestCase):
     self.mock_http.request.assert_called_once_with(
         'https://androidteststorage.pa.googleapis.com/v4/invocations/inv-123',
         method='PUT',
-        body='{"test": "updated"}',
+        body='{"body": {"test": "updated"}}',
         headers={'Content-Type': 'application/json'},
     )
 
@@ -144,9 +144,7 @@ class AntsV4ClientTest(unittest.TestCase):
         build_record, {'e2e_verification': 'true'}
     )
     invocation_id = v3_invocation.get('invocationId')
-    self.assertTrue(
-        invocation_id, 'V3 insert_invocation did not return an ID.'
-    )
+    self.assertTrue(invocation_id, 'V3 insert_invocation did not return an ID.')
 
     v4_client = ants_v4_client.AntsV4Client(creds=creds)
     try:

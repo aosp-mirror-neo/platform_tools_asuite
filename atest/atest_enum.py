@@ -47,6 +47,14 @@ class FastRunSupportStat(IntEnum):
 
 
 @unique
+class AiDebuggingStat(IntEnum):
+  """Enum for AI debugging stat."""
+
+  ANALYSIS_SUCCESS = 1
+  ANALYSIS_FAILURE = 2
+
+
+@unique
 class DetectType(IntEnum):
   """Enum for local_detect_event detection types."""
 
@@ -176,7 +184,16 @@ class DetectType(IntEnum):
   HAS_UNIQUE_TARGET_PREPARER_AS_APK_INSTALLER = 77
   # The stat of fast run support.
   FAST_RUN_SUPPORT_STAT = 78
-  # Next expansion: 79
+  # AI debugging metrics and analysis duration.
+  AI_DEBUGGING_STAT = 79
+  AI_DEBUGGING_DURATION_MS = 80
+  # Whether AnTS V4 Invocation.Insert write failed and fell back to V3.
+  ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK = 81
+  # Whether AnTS V4 WorkUnit.Insert write failed and fell back to V3.
+  ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK = 82
+  # AnTS V4 dual read mismatch metric (result=1: Get, result=2: List).
+  ANTS_V4_INVOCATION_READ_MISMATCH = 83
+  # Next expansion: 84
 
 
 @unique

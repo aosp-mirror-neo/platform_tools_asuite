@@ -43,9 +43,12 @@ class AntsV4HelperTest(unittest.TestCase):
     mock_info.assert_called_once()
     mock_warn.assert_not_called()
 
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
   @mock.patch('logging.info')
   @mock.patch('logging.warning')
-  def test_compare_invocation_responses_mismatch(self, mock_warn, mock_info):
+  def test_compare_invocation_responses_mismatch(
+      self, mock_warn, mock_info, mock_detect_event
+  ):
     v3_res = {
         'invocationId': 'inv-1',
         'schedulerState': 'RUNNING',
@@ -61,11 +64,22 @@ class AntsV4HelperTest(unittest.TestCase):
 
     mock_warn.assert_called_once()
     mock_info.assert_not_called()
+    mock_detect_event.assert_called_once_with(
+        detect_type=ants_v4_helper.atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
+        result=1,
+    )
 
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
   @mock.patch('logging.warning')
-  def test_compare_invocation_list_responses_count_mismatch(self, mock_warn):
+  def test_compare_invocation_list_responses_count_mismatch(
+      self, mock_warn, mock_detect_event
+  ):
     ants_v4_helper.compare_invocation_list_responses('inv-1', [{'a': 1}], [])
     mock_warn.assert_called_once()
+    mock_detect_event.assert_called_once_with(
+        detect_type=ants_v4_helper.atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
+        result=2,
+    )
 
   @mock.patch('logging.info')
   def test_log_shadow_invocation_insert(self, mock_info):
