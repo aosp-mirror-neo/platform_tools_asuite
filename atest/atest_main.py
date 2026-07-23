@@ -318,6 +318,7 @@ _ARG_TO_CONST_MAP = {
     'request_upload_result': constants.REQUEST_UPLOAD_RESULT,
     'rerun_until_failure': constants.RERUN_UNTIL_FAILURE,
     'retry_any_failure': constants.RETRY_ANY_FAILURE,
+    'fail_fast': constants.FAIL_FAST,
     'serial': constants.SERIAL,
     'sharding': constants.SHARDING,
     'test_filter': constants.TEST_FILTER,
@@ -1936,6 +1937,13 @@ class _TestModuleExecutionPlan(_TestExecutionPlan):
           )
       )
       exit_code |= invocation.run_all_tests(reporter)
+      if constants.FAIL_FAST in self._extra_args and (
+          exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
+      ):
+        atest_utils.print_and_log_warning(
+            'Fail-fast triggered: Aborting remaining test commands.'
+        )
+        break
 
     atest_execution_info.AtestExecutionInfo.result_reporters.append(reporter)
     return reporter.print_summary() | exit_code

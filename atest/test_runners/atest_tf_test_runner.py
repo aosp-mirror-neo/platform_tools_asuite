@@ -1579,6 +1579,13 @@ def extra_args_to_tf_args(
           '--max-testcase-run-count',
           str(arg_value),
       ],
+      constants.FAIL_FAST: constant_list(
+          '--fail-fast',
+          '--test-arg',
+          'com.android.tradefed.testtype.AndroidJUnitTest:fail-fast:true',
+          '--test-arg',
+          'com.android.tradefed.testtype.AndroidJUnitTest:instrumentation-arg:failfast:=true',
+      ),
       constants.COLLECT_TESTS_ONLY: constant_list('--collect-tests-only'),
       constants.TF_DEBUG: print_message('Please attach process to your IDE...'),
       constants.ANNOTATION_FILTER: generate_annotation_filter_args,

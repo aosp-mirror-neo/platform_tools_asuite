@@ -193,7 +193,10 @@ class DetectType(IntEnum):
   ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK = 82
   # AnTS V4 dual read mismatch metric (result=1: Get, result=2: List).
   ANTS_V4_INVOCATION_READ_MISMATCH = 83
-  # Next expansion: 84
+  # Specific AnTS V4 write fallback metrics.
+  ANTS_V4_INVOCATION_UPDATE_WRITE_FALLBACK = 84
+  ANTS_V4_WORK_UNIT_UPDATE_WRITE_FALLBACK = 85
+  # Next expansion: 86
 
 
 @unique

@@ -28,6 +28,8 @@ def to_v4_invocation(v3_dict):
   proto.invocation_id = str(v3_dict.get('invocationId') or '')
   proto.runner = str(v3_dict.get('runner') or '')
   proto.scheduler = str(v3_dict.get('scheduler') or '')
+  if 'revision' in v3_dict and v3_dict['revision']:
+    proto.revision = str(v3_dict['revision'])
 
   for user in v3_dict.get('users', []):
     proto.users.append(str(user))
@@ -50,16 +52,29 @@ def to_v4_invocation(v3_dict):
   elif state_str == 'SKIPPED':
     proto.scheduler_state = ants_common_pb2.SKIPPED
 
-  if 'primaryBuild' in v3_dict and v3_dict['primaryBuild']:
-    pb = v3_dict['primaryBuild']
-    proto.primary_build.build_id = str(pb.get('buildId') or '')
-    proto.primary_build.build_target = str(pb.get('buildTarget') or '')
+  pb = v3_dict.get('primaryBuild') or v3_dict.get('primary_build') or {}
+  if pb:
+    proto.primary_build.build_id = str(pb.get('buildId') or pb.get('build_id') or '')
+    proto.primary_build.build_target = str(
+        pb.get('buildTarget') or pb.get('build_target') or pb.get('target') or ''
+    )
     proto.primary_build.branch = str(pb.get('branch') or '')
-    proto.primary_build.build_provider = str(pb.get('buildProvider') or '')
+    proto.primary_build.build_provider = str(
+        pb.get('buildProvider') or pb.get('build_provider') or ''
+    )
+
+  if not proto.primary_build.build_id:
+    proto.primary_build.build_id = str(v3_dict.get('buildId') or v3_dict.get('build_id') or '')
+  if not proto.primary_build.build_target:
+    proto.primary_build.build_target = str(
+        v3_dict.get('buildTarget') or v3_dict.get('target') or v3_dict.get('build_target') or ''
+    )
+  if not proto.primary_build.branch:
+    proto.primary_build.branch = str(v3_dict.get('branch') or '')
 
   for prop in v3_dict.get('properties', []):
     p = proto.properties.add()
-    p.name = str(prop.get('name') or '')
+    p.name = str(prop.get('name') or prop.get('key') or '')
     p.value = str(prop.get('value') or '')
 
   return proto
@@ -91,6 +106,11 @@ def to_v4_work_unit(v3_dict):
     proto.state = ants_common_pb2.PENDING
   elif state_str == 'SKIPPED':
     proto.state = ants_common_pb2.SKIPPED
+
+  for prop in v3_dict.get('properties', []):
+    p = proto.properties.add()
+    p.name = str(prop.get('name') or prop.get('key') or '')
+    p.value = str(prop.get('value') or '')
 
   return proto
 
@@ -143,6 +163,8 @@ def to_v4_test_result(v3_dict):
 def to_v4_invocation_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
   """Convert V3 invocation dictionary to V4 Invocation dict for REST API."""
   proto = to_v4_invocation(v3_dict)
+  if hasattr(proto, 'to_dict'):
+    return proto.to_dict()
   return json_format.MessageToDict(proto, preserving_proto_field_name=False)
 
 
@@ -161,6 +183,8 @@ def to_v3_invocation_dict(v4_dict: dict[str, Any] | None) -> dict[str, Any]:
 def to_v4_work_unit_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
   """Convert V3 work unit dictionary to V4 WorkUnit dict for REST API."""
   proto = to_v4_work_unit(v3_dict)
+  if hasattr(proto, 'to_dict'):
+    return proto.to_dict()
   return json_format.MessageToDict(proto, preserving_proto_field_name=False)
 
 

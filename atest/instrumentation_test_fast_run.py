@@ -83,7 +83,6 @@ class InstrumentationTestFastRunner:
   def __init__(self, target_package: str, test_runner: str):
     self.target_package = target_package
     self.test_runner = test_runner
-    self.args = {}
     self.options = []
 
   def run(
@@ -108,8 +107,11 @@ class InstrumentationTestFastRunner:
     if abi and '--abi' not in local_options:
       local_options.extend(['--abi', abi])
 
-    local_args = dict(self.args)
-    local_args['newRunListenerMode'] = 'true'
+    local_args = {'newRunListenerMode': 'true'}
+    gargs = atest_configs.GLOBAL_ARGS
+    is_fail_fast = bool(gargs and getattr(gargs, 'fail_fast', False))
+    if is_fail_fast:
+      local_args['failfast'] = 'true'
 
     not_annotations = [
         'com.android.compatibility.common.util.PreviewOnly',
@@ -135,7 +137,35 @@ class InstrumentationTestFastRunner:
 
     logging.debug('fast run cmd: %s', cmd)
     print(f'fast run cmd: {" ".join(cmd)}')
-    subprocess.run(cmd, check=True)
+
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    has_failure = False
+    for line in process.stdout:
+      print(line, end='', flush=True)
+      # Inspect stdout stream for standard AndroidJUnitRunner status error tokens.
+      if (
+          'FAILURES!!!' in line
+          or 'INSTRUMENTATION_FAILED' in line
+          or 'INSTRUMENTATION_STATUS_CODE: -2' in line
+          or 'INSTRUMENTATION_STATUS_CODE: -1' in line
+          or 'INSTRUMENTATION_CODE: 0' in line
+      ):
+        has_failure = True
+        if is_fail_fast:
+          # Terminate the adb am instrument process immediately on first failure.
+          process.kill()
+          break
+    process.wait()
+    if process.returncode != 0 or has_failure:
+      raise subprocess.CalledProcessError(
+          process.returncode if process.returncode != 0 else 1, cmd
+      )
 
 
 # TODO: b/497934205 - Extend the logic of getting AndroidTest.xml infos.
@@ -478,11 +508,20 @@ def execute(test_infos: List[test_info.TestInfo], should_install: bool) -> int:
   if not primary_abi:
     return ExitCode.TEST_FAILURE
 
+  gargs = atest_configs.GLOBAL_ARGS
+  is_fail_fast = gargs and getattr(gargs, 'fail_fast', False)
   overall_exit_code = ExitCode.SUCCESS
   for module_name, tf_strings in module_filters.items():
-    overall_exit_code |= _run_single_module(
+    mod_exit_code = _run_single_module(
         module_name, tf_strings, primary_abi, out_dir, should_install
     )
+    overall_exit_code |= mod_exit_code
+    if is_fail_fast and mod_exit_code != ExitCode.SUCCESS:
+      atest_utils.print_and_log_warning(
+          'Fail-fast triggered in fast run mode: Aborting remaining test'
+          ' modules.'
+      )
+      break
 
   return overall_exit_code
 
@@ -762,6 +801,15 @@ def _get_apk_path(
   logging.debug('apk_path: %s', apk_path)
 
   if not os.path.exists(apk_path):
+    # Fallback search if the APK is located under an ABI prefix alias (e.g. 'arm64' instead of 'arm64-v8a') or directly in module root.
+    for alt_sub in (primary_abi.split('-')[0], ''):
+      alt_path = (
+          os.path.join(out_dir, 'testcases', module_name, alt_sub, apk_filename)
+          if alt_sub
+          else os.path.join(out_dir, 'testcases', module_name, apk_filename)
+      )
+      if os.path.exists(alt_path):
+        return alt_path
     if atest_configs.GLOBAL_ARGS and atest_configs.GLOBAL_ARGS.fast_run:
       atest_utils.print_and_log_error(
           f'APK not found for {module_name} at {apk_path}'
