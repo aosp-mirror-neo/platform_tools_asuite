@@ -656,3 +656,70 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     client.client.testresult.return_value.batchinsert.assert_called_once()
     self.assertEqual(res, {'status': 'V3_OK'})
+
+  @mock.patch('atest.logstorage.converters.to_v4_batch_test_results_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_bulk_insert_test_results_exclusive_v4_success(
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_to_v4_batch,
+  ):
+    mock_is_enabled.return_value = True
+    mock_to_v4_batch.return_value = {'testResults': [{'invocationId': 'inv-1'}]}
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.bulk_insert_test_results.return_value = {'status': 'OK'}
+
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+    res = client.bulk_insert_test_results('inv-1', [{'invocationId': 'inv-1'}])
+
+    mock_v4_client.bulk_insert_test_results.assert_called_once()
+    client.client.testresult.return_value.bulkinsert.assert_not_called()
+    self.assertEqual(res, {'status': 'OK'})
+
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
+  @mock.patch('atest.logstorage.converters.to_v4_batch_test_results_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_bulk_insert_test_results_exclusive_v4_fallback_to_v3(
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_to_v4_batch,
+      mock_detect_event,
+  ):
+    mock_is_enabled.return_value = True
+    mock_to_v4_batch.return_value = {'testResults': []}
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.bulk_insert_test_results.side_effect = RuntimeError(
+        '500 Error'
+    )
+
+    mock_creds = mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock_creds)
+    mock_v3_exec = mock.MagicMock()
+    mock_v3_exec.execute.return_value = {'status': 'V3_OK'}
+    client.client.testresult.return_value.bulkinsert.return_value = mock_v3_exec
+
+    res = client.bulk_insert_test_results('inv-1', [{'invocationId': 'inv-1'}])
+
+    mock_v4_client.bulk_insert_test_results.assert_called_once()
+    mock_detect_event.assert_called_once_with(
+        detect_type=(
+            logstorage_utils.atest_enum.DetectType.ANTS_V4_BULK_TEST_RESULT_INSERT_WRITE_FALLBACK
+        ),
+        result=1,
+    )
+
+    client.client.testresult.return_value.bulkinsert.assert_called_once()
+    self.assertEqual(res, {'status': 'V3_OK'})
