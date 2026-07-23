@@ -632,9 +632,7 @@ class ModuleInfoUnittests(unittest.TestCase):
   )
   def test_get_module_info_for_multi_lib_module(self):
     my_module_name = 'MyMultiArchTestModule'
-    multi_arch_json = Path(
-        uc.TEST_DATA_DIR, 'multi_arch_module-info.json'
-    )
+    multi_arch_json = Path(uc.TEST_DATA_DIR, 'multi_arch_module-info.json')
     mod_info = module_info.load_from_file(module_file=multi_arch_json)
 
     self.assertIsNotNone(mod_info.get_module_info(my_module_name))
@@ -1217,6 +1215,26 @@ class IsTestableModuleTest(ModuleInfoTestFixture):
     return_value = mod_info.is_testable_module(info)
 
     self.assertFalse(return_value)
+
+  def test_return_false_for_phony_duplicate_module(self):
+    """Test is_testable_module returns False for phony duplicate modules."""
+    base_info = modern_robolectric_test_module(name='SettingsRoboTests')
+    target_info = modern_robolectric_test_module(
+        name='SettingsRoboTests-target'
+    )
+    host_info = modern_robolectric_test_module(
+        name='SettingsRoboTests-host'
+    )
+    host_cross_info = modern_robolectric_test_module(
+        name='SettingsRoboTests-host-cross'
+    )
+    mod_info = self.create_module_info(
+        modules=[base_info, target_info, host_info, host_cross_info]
+    )
+
+    self.assertFalse(mod_info.is_testable_module(target_info))
+    self.assertFalse(mod_info.is_testable_module(host_info))
+    self.assertFalse(mod_info.is_testable_module(host_cross_info))
 
 
 def create_module_info(modules=None):

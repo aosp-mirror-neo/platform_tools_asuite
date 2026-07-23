@@ -1471,6 +1471,17 @@ def _is_testable_module(
   """
   if not info or not info.get(constants.MODULE_NAME):
     return False
+  # When querying testable modules by path or class name, ignore duplicate
+  # phony modules (-target, -host, -host-cross) if their base module exists so
+  # that atest selects the real module name and avoids TradeFed test
+  # configuration module name mismatches.
+  mod_name = info.get(constants.MODULE_NAME, '')
+  for suffix in ('-target', '-host', '-host-cross'):
+    if (
+        mod_name.endswith(suffix)
+        and mod_name[:-len(suffix)] in name_to_module_info
+    ):
+      return False
   if ModuleInfo.is_tradefed_testable_module(info):
     return True
   if ModuleInfo.is_mobly_module(info):
