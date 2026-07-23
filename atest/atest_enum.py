@@ -14,7 +14,11 @@
 
 """Atest custom enum class."""
 
-from enum import Enum, IntEnum, unique
+import enum
+
+Enum = enum.Enum
+IntEnum = enum.IntEnum
+unique = enum.unique
 
 
 @unique
@@ -196,12 +200,14 @@ class DetectType(IntEnum):
   # Specific AnTS V4 write fallback metrics.
   ANTS_V4_INVOCATION_UPDATE_WRITE_FALLBACK = 84
   ANTS_V4_WORK_UNIT_UPDATE_WRITE_FALLBACK = 85
-  # Next expansion: 86
+  ANTS_V4_TEST_RESULT_INSERT_WRITE_FALLBACK = 86
+  ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE_FALLBACK = 87
+  # Next expansion: 88
 
 
 @unique
 class ExitCode(IntEnum):
-  """An Enum class for sys.exit()"""
+  """An Enum class for sys.exit()."""
 
   SUCCESS = 0
   ENV_NOT_SETUP = 1
@@ -239,7 +245,7 @@ class ExitCode(IntEnum):
 
 @unique
 class FilterType(Enum):
-  """An Enum class for filter types"""
+  """An Enum class for filter types."""
 
   WILDCARD_FILTER = 'wildcard class_method'
   REGULAR_FILTER = 'regular class_method'

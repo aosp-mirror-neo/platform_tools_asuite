@@ -542,7 +542,88 @@ class BuildClient:
         the test result object.
     """
     ants_v4_helper.log_shadow_testresult_insert(body)
-    return self.client.testresult().insert(body=body).execute()
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_test_result_dict(body)
+        v4_response = v4_client.insert_test_result(v4_body)
+        logging.info('[AnTS V4] Success inserting test result.')
+        return v4_response
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] insert_test_result encountered state conflict before'
+              ' failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] insert_test_result failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_TEST_RESULT_INSERT_WRITE_FALLBACK,
+            result=1,
+        )
+        return self.client.testresult().insert(body=body).execute()
+    else:
+      return self.client.testresult().insert(body=body).execute()
+
+  def batch_insert_test_results(self, body):
+    """Batch insert test result records.
+
+    Args:
+        body: The batch test result payload (dict or list).
+
+    Returns:
+        the batch response object.
+    """
+    v3_list = body.get('testResults') if isinstance(body, dict) else body
+    ants_v4_helper.log_shadow_testresult_batchinsert(v3_list)
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_body = converters.to_v4_batch_test_results_dict(body)
+        v4_response = v4_client.batch_insert_test_results(v4_body)
+        logging.info('[AnTS V4] Success batch inserting test results.')
+        return v4_response
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] batch_insert_test_results encountered state conflict'
+              ' before failing: %s',
+              e,
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] batch_insert_test_results failed with %s.'
+            ' Falling back to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE_FALLBACK,
+            result=1,
+        )
+        return (
+            self.client.testresult()
+            .batchinsert(body=body)
+            .execute(num_retries=3)
+        )
+    else:
+      return (
+          self.client.testresult().batchinsert(body=body).execute(num_retries=3)
+      )
 
   def insert_log_association(self, body):
     """Insert a log association record.
