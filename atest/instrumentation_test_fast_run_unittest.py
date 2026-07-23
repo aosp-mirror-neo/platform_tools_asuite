@@ -805,9 +805,13 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
   @mock.patch(
       'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
   )
-  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
-  def test_run(self, mock_run, mock_get_annotations):
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.Popen')
+  def test_run(self, mock_Popen, mock_get_annotations):
     mock_get_annotations.return_value = ['com.example.Annotation3']
+    mock_proc = mock.MagicMock()
+    mock_proc.stdout = []
+    mock_proc.returncode = 0
+    mock_Popen.return_value = mock_proc
 
     runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
         'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
@@ -844,14 +848,47 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'com.android.test.MyClass',
         'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
-    mock_run.assert_called_once_with(expected_cmd, check=True)
+    mock_Popen.assert_called_once_with(
+        expected_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+
+  @mock.patch('atest.atest_configs.GLOBAL_ARGS')
+  @mock.patch(
+      'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
+  )
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.Popen')
+  def test_run_with_fail_fast(self, mock_Popen, mock_get_annotations, mock_gargs):
+    mock_gargs.fail_fast = True
+    mock_get_annotations.return_value = []
+    mock_proc = mock.MagicMock()
+    mock_proc.stdout = ['INSTRUMENTATION_STATUS: test=1\n', 'FAILURES!!!\n']
+    mock_proc.returncode = 1
+    mock_Popen.return_value = mock_proc
+
+    runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
+        'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
+    )
+    with self.assertRaises(subprocess.CalledProcessError):
+      runner.run(test_class='com.android.test.MyClass')
+    self.assertTrue(mock_Popen.called)
+    called_cmd = mock_Popen.call_args[0][0]
+    self.assertIn(('failfast', 'true'), list(zip(called_cmd, called_cmd[1:])))
+    self.assertTrue(mock_proc.kill.called)
 
   @mock.patch(
       'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
   )
-  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
-  def test_run_empty_test_class(self, mock_run, mock_get_annotations):
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.Popen')
+  def test_run_empty_test_class(self, mock_Popen, mock_get_annotations):
     mock_get_annotations.return_value = []
+    mock_proc = mock.MagicMock()
+    mock_proc.stdout = []
+    mock_proc.returncode = 0
+    mock_Popen.return_value = mock_proc
 
     runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
         'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
@@ -884,14 +921,24 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         '300000',
         'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
-    mock_run.assert_called_once_with(expected_cmd, check=True)
+    mock_Popen.assert_called_once_with(
+        expected_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
 
   @mock.patch(
       'atest.instrumentation_test_fast_run._get_not_annotations_from_config'
   )
-  @mock.patch('atest.instrumentation_test_fast_run.subprocess.run')
-  def test_run_with_test_regex(self, mock_run, mock_get_annotations):
+  @mock.patch('atest.instrumentation_test_fast_run.subprocess.Popen')
+  def test_run_with_test_regex(self, mock_Popen, mock_get_annotations):
     mock_get_annotations.return_value = []
+    mock_proc = mock.MagicMock()
+    mock_proc.stdout = []
+    mock_proc.returncode = 0
+    mock_Popen.return_value = mock_proc
 
     runner = instrumentation_test_fast_run.InstrumentationTestFastRunner(
         'com.android.test', 'androidx.test.runner.AndroidJUnitRunner'
@@ -927,7 +974,13 @@ class InstrumentationTestFastRunTests(unittest.TestCase):
         'com.android.test.MyClass#myTestMethod*',
         'com.android.test/androidx.test.runner.AndroidJUnitRunner',
     ]
-    mock_run.assert_called_once_with(expected_cmd, check=True)
+    mock_Popen.assert_called_once_with(
+        expected_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
 
   @mock.patch('atest.atest_utils.flatten_test_infos')
   def test_group_filters_by_module_empty_test_infos(self, mock_flatten):
