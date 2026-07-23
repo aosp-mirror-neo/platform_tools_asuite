@@ -537,6 +537,14 @@ def create_atest_arg_parser():
       ),
   )
 
+  parser.add_argument(
+      '--fail-fast',
+      default=False,
+      dest='fail_fast',
+      action='store_true',
+      help='Stop running test executions immediately upon the first failure.',
+  )
+
   history_group = parser.add_mutually_exclusive_group()
   history_group.add_argument(
       '--latest-result', action='store_true', help='Print latest test result.'

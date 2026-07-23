@@ -30,6 +30,7 @@ import unittest
 from unittest import mock
 
 from atest import arg_parser
+from atest import atest_configs
 from atest import atest_main
 from atest import atest_utils
 from atest import constants
@@ -86,6 +87,82 @@ class AtestUnittests(unittest.TestCase):
     self._assert_args_in_order(
         parsed_args.custom_args, '--custom_arg', 'custom_arg_val'
     )
+
+  def test_parse_args_and_get_extra_args_fail_fast(self):
+    """Test parsing --fail-fast and mapping to extra_args."""
+    parsed_args = atest_main._parse_args(['--fail-fast', 'test_name'])
+    self.assertTrue(parsed_args.fail_fast)
+    extra_args = atest_main.get_extra_args(parsed_args)
+    self.assertEqual(extra_args.get(constants.FAIL_FAST), True)
+
+  def test_parse_args_and_get_extra_args_no_fail_fast(self):
+    """Test extra_args does not contain FAIL_FAST when --fail-fast is omitted."""
+    parsed_args = atest_main._parse_args(['test_name'])
+    self.assertFalse(getattr(parsed_args, 'fail_fast', False))
+    extra_args = atest_main.get_extra_args(parsed_args)
+    self.assertNotIn(constants.FAIL_FAST, extra_args)
+
+  @mock.patch.object(
+      atest_main.result_reporter, 'ResultReporter', autospec=True
+  )
+  def test_execute_fail_fast_exits_early_on_failure(self, mock_reporter_cls):
+    """Test _TestModuleExecutionPlan.execute aborts remaining invocations on failure when --fail-fast is enabled."""
+    mock_reporter = mock.MagicMock()
+    mock_reporter.failed_tests = ['SomeFailedTest']
+    mock_reporter.print_summary.return_value = ExitCode.TEST_FAILURE
+    mock_reporter_cls.return_value = mock_reporter
+
+    args = atest_main._parse_args(['--fail-fast', 'test_name'])
+    atest_configs.GLOBAL_ARGS = args
+    extra_args = {constants.FAIL_FAST: True}
+
+    inv1 = mock.MagicMock()
+    inv1.run_all_tests.return_value = ExitCode.TEST_FAILURE
+    inv2 = mock.MagicMock()
+    inv2.run_all_tests.return_value = ExitCode.SUCCESS
+
+    plan = atest_main._TestModuleExecutionPlan(
+        args=args,
+        extra_args=extra_args,
+        test_infos=[],
+        test_runner_invocations=[inv1, inv2],
+    )
+    exit_code = plan.execute()
+
+    inv1.run_all_tests.assert_called_once_with(mock_reporter)
+    inv2.run_all_tests.assert_not_called()
+    self.assertEqual(exit_code, ExitCode.TEST_FAILURE)
+
+  @mock.patch.object(
+      atest_main.result_reporter, 'ResultReporter', autospec=True
+  )
+  def test_execute_no_fail_fast_runs_all_invocations(self, mock_reporter_cls):
+    """Test _TestModuleExecutionPlan.execute runs all invocations when --fail-fast is omitted even if failures occur."""
+    mock_reporter = mock.MagicMock()
+    mock_reporter.failed_tests = ['SomeFailedTest']
+    mock_reporter.print_summary.return_value = ExitCode.TEST_FAILURE
+    mock_reporter_cls.return_value = mock_reporter
+
+    args = atest_main._parse_args(['test_name'])
+    atest_configs.GLOBAL_ARGS = args
+    extra_args = {}
+
+    inv1 = mock.MagicMock()
+    inv1.run_all_tests.return_value = ExitCode.TEST_FAILURE
+    inv2 = mock.MagicMock()
+    inv2.run_all_tests.return_value = ExitCode.SUCCESS
+
+    plan = atest_main._TestModuleExecutionPlan(
+        args=args,
+        extra_args=extra_args,
+        test_infos=[],
+        test_runner_invocations=[inv1, inv2],
+    )
+    exit_code = plan.execute()
+
+    inv1.run_all_tests.assert_called_once_with(mock_reporter)
+    inv2.run_all_tests.assert_called_once_with(mock_reporter)
+    self.assertEqual(exit_code, ExitCode.TEST_FAILURE)
 
   def test_parse_args_no_tests(self):
     """Test _parse_args with no test arguments."""

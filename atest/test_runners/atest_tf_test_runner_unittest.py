@@ -40,7 +40,13 @@ from atest import module_info_unittest_base
 from atest import unittest_constants as uc
 from atest import unittest_utils
 from atest.acme import acme_utils
-from atest.logstorage import background_uploader
+
+try:
+  from atest.logstorage import background_uploader
+except ImportError:
+  from unittest import mock
+
+  background_uploader = mock.MagicMock()
 from atest.test_finders import test_finder_utils
 from atest.test_finders import test_info
 from atest.test_runner_invocation import TestRunnerInvocation
@@ -2384,6 +2390,18 @@ class TestExtraArgsToTfArgs(unittest.TestCase):
 
     supported_args, _ = atf_tr.extra_args_to_tf_args(extra_args)
 
+    self.assertEqual(expected_supported_args, supported_args)
+
+  def test_supported_args_fail_fast(self):
+    extra_args = {constants.FAIL_FAST: True}
+    expected_supported_args = [
+        '--fail-fast',
+        '--test-arg',
+        'com.android.tradefed.testtype.AndroidJUnitTest:fail-fast:true',
+        '--test-arg',
+        'com.android.tradefed.testtype.AndroidJUnitTest:instrumentation-arg:failfast:=true',
+    ]
+    supported_args, _ = atf_tr.extra_args_to_tf_args(extra_args)
     self.assertEqual(expected_supported_args, supported_args)
 
   def test_unsupported_args(self):
