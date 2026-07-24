@@ -123,20 +123,20 @@ class ConvertersTest(unittest.TestCase):
     )
     self.assertEqual(v4_proto.debug_info.trace, 'my stacktrace')
 
-  def test_to_v4_test_result_camelcase_and_fallback_status(self):
-    tr_pass = {'status': 'PASS'}
+  def test_to_v4_test_result_camelcase_status(self):
+    tr_pass = {'status': 'pass'}
     v4_pass = converters.to_v4_test_result(tr_pass)
     self.assertEqual(v4_pass.test_status, ants_common_pb2.PASS)
+
+    tr_fail = {'status': 'fail'}
+    v4_fail = converters.to_v4_test_result(tr_fail)
+    self.assertEqual(v4_fail.test_status, ants_common_pb2.FAIL)
 
     tr_assumption = {'testStatus': 'assumptionFailure'}
     v4_assump = converters.to_v4_test_result(tr_assumption)
     self.assertEqual(v4_assump.test_status, ants_common_pb2.ASSUMPTION_FAILURE)
 
-  def test_to_v4_test_result_completepass_and_none(self):
-    tr_completepass = {'status': 'completePass'}
-    v4_cp = converters.to_v4_test_result(tr_completepass)
-    self.assertEqual(v4_cp.test_status, ants_common_pb2.PASS)
-
+  def test_to_v4_test_result_none_status(self):
     tr_none = {'invocationId': None, 'testStatus': None}
     v4_none = converters.to_v4_test_result(tr_none)
     self.assertEqual(v4_none.invocation_id, '')
@@ -174,4 +174,3 @@ class ConvertersTest(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
-

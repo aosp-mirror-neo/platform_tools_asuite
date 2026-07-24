@@ -199,7 +199,7 @@ def log_shadow_testresult_insert(v3_dict):
 
 
 def log_shadow_testresult_batchinsert(v3_list):
-  """Shadow logs AnTS V4 request for TestResult.BatchInsert/BulkInsert."""
+  """Shadow logs AnTS V4 request for TestResult.BatchInsert."""
   try:
     entries = [
         test_result_pb2.BatchInsertEntry(
@@ -219,6 +219,26 @@ def log_shadow_testresult_batchinsert(v3_list):
   except Exception as e:  # pylint: disable=broad-exception-caught
     logging.warning(
         '[AnTS V4 Shadow Error] TestResult.BatchInsert failed: %s', e
+    )
+
+
+def log_shadow_testresult_bulkinsert(v3_list, invocation_id=None):
+  """Shadow logs AnTS V4 request for TestResult.BulkInsert."""
+  try:
+    results = [converters.to_v4_test_result(item) for item in v3_list or []]
+    body = test_result_pb2.TestResultBulkInsertRequestBody(test_results=results)
+    kwargs = {'body': body}
+    if invocation_id:
+      kwargs['invocation_id'] = str(invocation_id)
+    v4_proto = test_result_pb2.TestResultBulkInsertRequest(**kwargs)
+    logging.info(
+        '[AnTS V4 Shadow] TestResult.BulkInsert request (%d items): %s',
+        len(results),
+        v4_proto,
+    )
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    logging.warning(
+        '[AnTS V4 Shadow Error] TestResult.BulkInsert failed: %s', e
     )
 
 
