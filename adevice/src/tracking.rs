@@ -4,7 +4,7 @@
 ///     augment a base image (droid).
 ///  2) Integration with ninja to derive "installed" files from
 ///     this module set.
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -421,9 +421,11 @@ mod tests {
         let config = Config { base: s("DROID"), modules: vec![s("bait")], config_path: s("") };
 
         // There should be no untrack command.
-        assert!(!config
-            .ninja_failure_msg(" error: unknown target 'fish', did you mean 'sh'")
-            .contains("untrack"))
+        assert!(
+            !config
+                .ninja_failure_msg(" error: unknown target 'fish', did you mean 'sh'")
+                .contains("untrack")
+        )
     }
 
     /*
