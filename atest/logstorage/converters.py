@@ -54,9 +54,14 @@ def to_v4_invocation(v3_dict):
 
   pb = v3_dict.get('primaryBuild') or v3_dict.get('primary_build') or {}
   if pb:
-    proto.primary_build.build_id = str(pb.get('buildId') or pb.get('build_id') or '')
+    proto.primary_build.build_id = str(
+        pb.get('buildId') or pb.get('build_id') or ''
+    )
     proto.primary_build.build_target = str(
-        pb.get('buildTarget') or pb.get('build_target') or pb.get('target') or ''
+        pb.get('buildTarget')
+        or pb.get('build_target')
+        or pb.get('target')
+        or ''
     )
     proto.primary_build.branch = str(pb.get('branch') or '')
     proto.primary_build.build_provider = str(
@@ -64,10 +69,15 @@ def to_v4_invocation(v3_dict):
     )
 
   if not proto.primary_build.build_id:
-    proto.primary_build.build_id = str(v3_dict.get('buildId') or v3_dict.get('build_id') or '')
+    proto.primary_build.build_id = str(
+        v3_dict.get('buildId') or v3_dict.get('build_id') or ''
+    )
   if not proto.primary_build.build_target:
     proto.primary_build.build_target = str(
-        v3_dict.get('buildTarget') or v3_dict.get('target') or v3_dict.get('build_target') or ''
+        v3_dict.get('buildTarget')
+        or v3_dict.get('target')
+        or v3_dict.get('build_target')
+        or ''
     )
   if not proto.primary_build.branch:
     proto.primary_build.branch = str(v3_dict.get('branch') or '')
@@ -122,7 +132,10 @@ def to_v4_test_result(v3_dict):
   proto.work_unit_id = str(v3_dict.get('workUnitId') or '')
 
   status_str = str(
-      v3_dict.get('testStatus') or v3_dict.get('status') or ''
+      v3_dict.get('testStatus')
+      or v3_dict.get('test_status')
+      or v3_dict.get('status')
+      or ''
   ).upper()
   status_map = {
       'PASS': ants_common_pb2.PASS,
@@ -203,3 +216,43 @@ def to_v3_work_unit_dict(v4_dict: dict[str, Any] | None) -> dict[str, Any]:
     v3_dict['parent_id'] = v4_dict['parentId']
   return v3_dict
 
+
+def to_v4_test_result_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
+  """Convert V3 test result dictionary to V4 TestResult dict for REST API."""
+  proto = to_v4_test_result(v3_dict)
+  if hasattr(proto, 'to_dict'):
+    return proto.to_dict()
+  return json_format.MessageToDict(proto, preserving_proto_field_name=False)
+
+
+def to_v3_test_result_dict(v4_dict: dict[str, Any] | None) -> dict[str, Any]:
+  """Normalize V4 test result response dictionary into V3 format."""
+  if not v4_dict:
+    return {}
+  v3_dict = dict(v4_dict)
+  if 'invocation_id' in v4_dict and 'invocationId' not in v3_dict:
+    v3_dict['invocationId'] = v4_dict['invocation_id']
+  elif 'invocationId' in v4_dict and 'invocation_id' not in v3_dict:
+    v3_dict['invocation_id'] = v4_dict['invocationId']
+  if 'work_unit_id' in v4_dict and 'workUnitId' not in v3_dict:
+    v3_dict['workUnitId'] = v4_dict['work_unit_id']
+  elif 'workUnitId' in v4_dict and 'work_unit_id' not in v3_dict:
+    v3_dict['work_unit_id'] = v4_dict['workUnitId']
+  return v3_dict
+
+
+def to_v4_batch_test_results_dict(
+    v3_payload: dict[str, Any] | list[Any],
+) -> dict[str, Any]:
+  """Convert V3 batch test results payload to V4 batch insert dict."""
+  if isinstance(v3_payload, list):
+    v3_list = v3_payload
+  elif isinstance(v3_payload, dict):
+    v3_list = (
+        v3_payload.get('testResults') or v3_payload.get('test_results') or []
+    )
+  else:
+    v3_list = []
+
+  v4_list = [to_v4_test_result_dict(tr) for tr in v3_list]
+  return {'testResults': v4_list}

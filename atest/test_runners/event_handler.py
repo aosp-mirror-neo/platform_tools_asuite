@@ -26,7 +26,6 @@ from atest import atest_utils
 from atest import result_reporter
 from atest.test_runners import test_runner_base
 
-
 EVENT_NAMES = {
     'module_started': 'TEST_MODULE_STARTED',
     'module_ended': 'TEST_MODULE_ENDED',
@@ -36,6 +35,7 @@ EVENT_NAMES = {
     'test_started': 'TEST_STARTED',
     'test_failed': 'TEST_FAILED',
     'test_ended': 'TEST_ENDED',
+    'invocation_started': 'INVOCATION_STARTED',
     'invocation_ended': 'INVOCATION_ENDED',
     # Last two failures are runner-level, not test-level.
     # Invocation failure is broader than run failure.
@@ -72,6 +72,17 @@ CONNECTION_STATE = {
     'test_start_time': None,
 }
 
+# Events routed exclusively to the primary TradeFed socket connection.
+# To prevent duplicate logging in our shared log file:
+# - The primary socket handler ignores test-level/module-level events.
+# - The secondary socket handler ignores invocation-level events.
+PRIMARY_SOCKET_EVENTS = {
+    EVENT_NAMES['invocation_started'],
+    EVENT_NAMES['invocation_ended'],
+    EVENT_NAMES['invocation_failed'],
+    EVENT_NAMES['log_association'],
+}
+
 
 class EventHandleError(Exception):
   """Raised when handle event error."""
@@ -80,9 +91,11 @@ class EventHandleError(Exception):
 class EventHandler:
   """Test Event handle class."""
 
-  def __init__(self, reporter, name):
+  def __init__(self, reporter, name, local_logger=None, is_primary=None):
     self.reporter = reporter
     self.runner_name = name
+    self.local_logger = local_logger
+    self.is_primary = is_primary
     self.state = CONNECTION_STATE.copy()
     self.event_stack = deque()
     self.log_associations = []
@@ -275,6 +288,12 @@ class EventHandler:
         event_name: A string of the event name.
         event_data: A dict of event data.
     """
+    if self.local_logger:
+      if self.is_primary is None or self.is_primary == (
+          event_name in PRIMARY_SOCKET_EVENTS
+      ):
+        self.local_logger.process_event(event_name, event_data)
+
     logging.debug('Processing %s %s', event_name, event_data)
     if event_name in START_EVENTS:
       self.event_stack.append(event_name)

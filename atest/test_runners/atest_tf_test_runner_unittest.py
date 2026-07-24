@@ -347,6 +347,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     self.assertFalse(self.tr._minimal_build)
 
+  @mock.patch('atest.test_runners.atest_tf_test_runner.LocalEventLogger')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_start_socket_server')
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, 'run')
   @mock.patch.object(
@@ -377,6 +378,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
       _test_args,
       mock_run,
       mock_start_socket_server,
+      mock_local_logger,
   ):
     """Test _run_tests_pretty method."""
     mock_subproc = mock.Mock()
@@ -411,6 +413,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     sys.stdout = sys.__stdout__
     self.assertTrue('tf msg' in capture_output.getvalue())
+    self.assertEqual(mock_local_logger.call_count, 2)
 
   @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_process_connection')
   @mock.patch('select.select')

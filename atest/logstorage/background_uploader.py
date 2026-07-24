@@ -321,9 +321,7 @@ class ReplayEngine:
           self._test_results_buffer
       )
 
-      self._client.client.testresult().batchinsert(
-          invocationId=self._invocation_id, body=batch_body
-      ).execute(num_retries=3)
+      self._client.batch_insert_test_results(batch_body)
 
       self._test_results_buffer = []
     except Exception as e:  # pylint: disable=broad-exception-caught
@@ -332,10 +330,7 @@ class ReplayEngine:
       for tr in self._test_results_buffer:
         try:
           ants_v4_helper.log_shadow_testresult_insert(tr)
-          # Use 'test_status' for individual insert as fallback if
-          # 'testStatus' fails?
-          # Actually V3 API usually uses camelCase in JSON.
-          self._client.client.testresult().insert(body=tr).execute()
+          self._client.insert_test_result(tr)
         except Exception as e2:  # pylint: disable=broad-exception-caught
           logging.error(
               'Failed to insert individual test result after batch failure: %s',

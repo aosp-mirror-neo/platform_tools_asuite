@@ -14,7 +14,11 @@
 
 """Atest custom enum class."""
 
-from enum import Enum, IntEnum, unique
+import enum
+
+Enum = enum.Enum
+IntEnum = enum.IntEnum
+unique = enum.unique
 
 
 @unique
@@ -187,21 +191,23 @@ class DetectType(IntEnum):
   # AI debugging metrics and analysis duration.
   AI_DEBUGGING_STAT = 79
   AI_DEBUGGING_DURATION_MS = 80
-  # Whether AnTS V4 Invocation.Insert write failed and fell back to V3.
-  ANTS_V4_INVOCATION_INSERT_WRITE_FALLBACK = 81
-  # Whether AnTS V4 WorkUnit.Insert write failed and fell back to V3.
-  ANTS_V4_WORK_UNIT_INSERT_WRITE_FALLBACK = 82
+  # Specific AnTS V4 write metrics (result=1: fallback to V3, result=2: success).
+  ANTS_V4_INVOCATION_INSERT_WRITE = 81
+  ANTS_V4_WORK_UNIT_INSERT_WRITE = 82
   # AnTS V4 dual read mismatch metric (result=1: Get, result=2: List).
   ANTS_V4_INVOCATION_READ_MISMATCH = 83
-  # Specific AnTS V4 write fallback metrics.
-  ANTS_V4_INVOCATION_UPDATE_WRITE_FALLBACK = 84
-  ANTS_V4_WORK_UNIT_UPDATE_WRITE_FALLBACK = 85
-  # Next expansion: 86
+  # Specific AnTS V4 write metrics (result=1: fallback to V3, result=2: success).
+  ANTS_V4_INVOCATION_UPDATE_WRITE = 84
+  ANTS_V4_WORK_UNIT_UPDATE_WRITE = 85
+  ANTS_V4_TEST_RESULT_INSERT_WRITE = 86
+  ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE = 87
+  ANTS_V4_BULK_TEST_RESULT_INSERT_WRITE = 88
+  # Next expansion: 89
 
 
 @unique
 class ExitCode(IntEnum):
-  """An Enum class for sys.exit()"""
+  """An Enum class for sys.exit()."""
 
   SUCCESS = 0
   ENV_NOT_SETUP = 1
@@ -239,7 +245,7 @@ class ExitCode(IntEnum):
 
 @unique
 class FilterType(Enum):
-  """An Enum class for filter types"""
+  """An Enum class for filter types."""
 
   WILDCARD_FILTER = 'wildcard class_method'
   REGULAR_FILTER = 'regular class_method'

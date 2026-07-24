@@ -140,16 +140,13 @@ class AntsTestResultUploader:
     """Bulk upload all recorded test results."""
     if not (self.enabled and self._test_results):
       return
-    ants_v4_helper.log_shadow_testresult_batchinsert(
-        list(self._test_results.values())
+    ants_v4_helper.log_shadow_testresult_bulkinsert(
+        list(self._test_results.values()),
+        invocation_id=self._invocation.invocation_id,
     )
-    response = (
-        self._build_client.client.testresult()
-        .bulkinsert(
-            invocationId=self._invocation.invocation_id,
-            body={'testResults': list(self._test_results.values())},
-        )
-        .execute()
+    response = self._build_client.bulk_insert_test_results(
+        self._invocation.invocation_id,
+        {'testResults': list(self._test_results.values())},
     )
     logging.debug('Uploaded test results: %s', response)
 
