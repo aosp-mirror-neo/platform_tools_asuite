@@ -17,13 +17,15 @@
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
 
 from atest import atest_utils as au
 from atest import constants
-from atest.atest_enum import AiDebuggingStat, DetectType
+from atest.atest_enum import AiDebuggingStat
+from atest.atest_enum import DetectType
 from atest.metrics import metrics
 
 # The officially supported corp version of Jetski CLI
@@ -83,10 +85,13 @@ Current Directory: {{current_dir}}
 
 ## Output format: JSON
 
-Please provide the analysis in JSON format. The JSON should contain:
+Please provide the analysis in JSON format. **CRITICAL: You MUST escape all double quotes inside the JSON string values (especially inside the "suggested_fix" code snippet and "additional_analysis" markdown blocks) using backslashes (e.g. `\"`). Failing to do so will result in invalid JSON.** The JSON should contain:
 - "summary": A brief summary of the test failure and the top potential root causes.
 - "full_analysis": A detailed analysis including:
-    - "potential_root_causes": A list of potential root causes, each with an "actionable_diagnosis" (one sentence final verdict with specific identifiers) and "contents" (evidence, next steps).
+    - "potential_root_causes": A list of potential root causes, each with:
+        - "actionable_diagnosis": One sentence final verdict with specific identifiers.
+        - "contents": Evidence, next steps.
+        - "suggested_fix": Optional, a git diff or code snippet illustrating the fix.
     - "test_failure_explanation": Step-by-step explanation of how the test failed.
     - "additional_analysis": Detailed analysis in markdown format.
 
@@ -97,13 +102,22 @@ Example format:
     "potential_root_causes": [
       {
         "actionable_diagnosis": "The test failed because RenderService died due to a missing feature configuration for ID 0x67E.",
-        "contents": "Explanation and evidence..."
+        "contents": "Explanation and evidence...",
+        "suggested_fix": "```diff\n- old_code\n+ new_code\n```"
       }
     ],
     "test_failure_explanation": "1. Test started... 2. Assert failed...",
     "additional_analysis": "### Stack Trace\\n...\\n### Logcat\\n..."
   }
 }
+
+At the very end of your response, after the JSON block, you MUST always add a "Suggested operations:" section to guide the user on what to do next.
+```
+Suggested operations:
+1) Fix the issue
+2) Re-run the test
+3) Analyze the next failure (if there are any)
+```
 """
 
 
@@ -264,13 +278,14 @@ def _print_analysis(stdout: str, out_stream) -> None:
 
     start = response_str.find('{')
     if start != -1:
+      json_str = response_str[start:]
+      # Sanitize JSON string to handle common LLM escaping issues.
+      json_str = json_str.replace(r"\\'", "'").replace(r"\'", "'")
+      # Fix invalid escape sequences (e.g. \s, \c) by escaping the backslash,
+      # while preserving valid JSON escapes (e.g. \", \n, \\).
+      json_str = re.sub(r'\\(?![\\/bfnrtu"])', r'\\\\', json_str)
       decoder = json.JSONDecoder(strict=False)
-      inner_data, _ = decoder.raw_decode(response_str[start:])
-
-      summary = inner_data.get('summary')
-      if summary:
-        print(f'\n{au.mark_cyan("Summary:")} {summary}', file=out_stream)
-        success = True
+      inner_data, _ = decoder.raw_decode(json_str)
 
       root_causes = (
           inner_data.get('full_analysis', {})
@@ -280,11 +295,15 @@ def _print_analysis(stdout: str, out_stream) -> None:
         top_cause = root_causes[0]
         diagnosis = top_cause.get('actionable_diagnosis')
         explanation = top_cause.get('contents')
+        suggested_fix = top_cause.get('suggested_fix')
         if diagnosis:
           print(f'\n{au.mark_cyan("Root Cause:")} {diagnosis}', file=out_stream)
           success = True
         if explanation:
           print(f'\n{au.mark_cyan("Explanation:")} {explanation}', file=out_stream)
+          success = True
+        if suggested_fix:
+          print(f'\n{au.mark_cyan("Suggested Fix:")}\n{suggested_fix}', file=out_stream)
           success = True
 
   except Exception as e:
@@ -294,7 +313,10 @@ def _print_analysis(stdout: str, out_stream) -> None:
     print('\nJetski could not determine the root cause.', file=out_stream)
 
   if conversation_id:
-    msg = 'To resume this conversation to analyze further, apply fixes, and more, run:'
+    msg = (
+        'To resume this conversation in order to apply fixes, re-run the '
+        'test, or analyze other failures, run:'
+    )
     resume_cmd = f'{JETSKI_BINARY} --conversation {conversation_id}'
     print(f'\n{au.mark_magenta(msg)}\n{resume_cmd}', file=out_stream)
 
@@ -313,7 +335,7 @@ def auto_debug_failures(failed_results, log_path: str, out_stream):
   if not os.path.exists(JETSKI_BINARY):
     msg = (
         f"\nJetski CLI ('{JETSKI_BINARY}') not found. "
-        "Skipping automatic debugging."
+        'Skipping automatic debugging.'
     )
     print(au.mark_yellow(msg), file=out_stream)
     return
