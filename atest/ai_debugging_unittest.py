@@ -167,13 +167,52 @@ class AIDebuggingUnittest(unittest.TestCase):
     stdout_json = json.dumps({
         'conversation_id': '123-abc',
         'response': (
-            'Some raw text {\n'
-            '  "summary": "This is summary\nwith raw newline",\n'
+            '{\n'
+            '  "summary": "This is summary",\n'
             '  "full_analysis": {\n'
             '    "potential_root_causes": [\n'
             '      {\n'
             '        "actionable_diagnosis": "Diagnosed root cause",\n'
-            '        "contents": "Evidence details"\n'
+            '        "contents": "Evidence details",\n'
+            '        "suggested_fix": "```diff\\n- old\\n+ new\\n```"\n'
+            '      }\n'
+            '    ]\n'
+            '  }\n'
+            '}'
+        ),
+    })
+
+    out = io.StringIO()
+    ai_debugging._print_analysis(stdout_json, out)
+    output = out.getvalue()
+
+    self.assertIn('c(Root Cause:) Diagnosed root cause', output)
+    self.assertIn('c(Explanation:) Evidence details', output)
+    self.assertIn('c(Suggested Fix:)\n```diff\n- old\n+ new\n```', output)
+    self.assertIn(
+        'm(To resume this conversation in order to apply fixes, re-run the '
+        'test, or analyze other failures, run:)',
+        output,
+    )
+    self.assertIn(f'{ai_debugging.JETSKI_BINARY} --conversation 123-abc', output)
+    self.assertTrue(output.endswith('\n\n'))
+
+  @mock.patch('atest.atest_utils.mark_cyan', lambda x: f'c({x})')
+  @mock.patch('atest.atest_utils.mark_magenta', lambda x: f'm({x})')
+  def test_print_analysis_complex_json(self):
+    """Test _print_analysis handles complex/malformed JSON responses."""
+    stdout_json = json.dumps({
+        'conversation_id': '123-abc',
+        'response': (
+            'Some raw text {\n'
+            '  "summary": "This is summary\n'
+            'with raw newline and invalid escape \\. and space \\ ",\n'
+            '  "full_analysis": {\n'
+            '    "potential_root_causes": [\n'
+            '      {\n'
+            '        "actionable_diagnosis": "Diagnosed root cause",\n'
+            '        "contents": "Evidence don\\\'t details",\n'
+            '        "suggested_fix": "```diff\\n- old\\n+ new\\n```"\n'
             '      }\n'
             '    ]\n'
             '  }\n'
@@ -185,12 +224,9 @@ class AIDebuggingUnittest(unittest.TestCase):
     ai_debugging._print_analysis(stdout_json, out)
     output = out.getvalue()
 
-    self.assertIn('c(Summary:) This is summary\nwith raw newline', output)
     self.assertIn('c(Root Cause:) Diagnosed root cause', output)
-    self.assertIn('c(Explanation:) Evidence details', output)
-    self.assertIn('m(To resume this conversation to analyze further, apply fixes, and more, run:)', output)
-    self.assertIn(f'{ai_debugging.JETSKI_BINARY} --conversation 123-abc', output)
-    self.assertTrue(output.endswith('\n\n'))
+    self.assertIn("c(Explanation:) Evidence don't details", output)
+    self.assertIn('c(Suggested Fix:)\n```diff\n- old\n+ new\n```', output)
 
   def test_print_analysis_fail(self):
     """Test _print_analysis outputs could not determine on bad JSON."""
