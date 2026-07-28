@@ -717,3 +717,107 @@ class BuildClient:
         the log association object.
     """
     return self.client.logassociation().insert(body=body).execute()
+
+  def upload_test_artifact(
+      self,
+      resource_id: str,
+      invocation_id: str,
+      work_unit_id: str | None = None,
+      result_id: str | None = None,
+      artifact_path: Any = None,
+      metadata: dict[str, str] | None = None,
+      max_attempts: int = 5,
+  ):
+    """Upload a test artifact using AnTS V4 GCS signed URL flow.
+
+    Args:
+        resource_id: The target artifact resource ID.
+        invocation_id: The invocation ID.
+        work_unit_id: Optional work unit ID.
+        result_id: Optional result ID.
+        artifact_path: Path to the artifact file.
+        metadata: Optional artifact metadata dictionary.
+        max_attempts: Max retry attempts for HTTP requests.
+
+    Returns:
+        The response from AnTS V4 clone_test_artifact.
+
+    Raises:
+        RuntimeError: When the upload to signed URL fails.
+    """
+    v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+    upload_url_resp = v4_client.get_test_artifact_upload_url(
+        resource_id=resource_id,
+        invocation_id=invocation_id,
+        work_unit_id=work_unit_id,
+        result_id=result_id,
+    )
+    signed_url = upload_url_resp.get('signedUrl')
+    upload_token = upload_url_resp.get('uploadToken')
+
+    if artifact_path:
+      file_path = str(artifact_path)
+      with open(file_path, 'rb') as f:
+        file_data = f.read()
+
+      http_client = httplib2.Http()
+      backoff = 1.0
+      max_backoff = 32.0
+      backoff_multiplier = 2.0
+      retryable_statuses = (500, 502, 503, 504)
+
+      for attempt in range(1, max_attempts + 1):
+        try:
+          if attempt == 1:
+            logging.debug('Upload to signed URL: PUT %s', signed_url)
+          else:
+            logging.debug(
+                'Upload to signed URL (attempt %d/%d): PUT %s',
+                attempt,
+                max_attempts,
+                signed_url,
+            )
+          # Note: Do not pass Content-Type header to GCS signed URL PUT
+          # because the signed URL signature was generated with an empty
+          # Content-Type. Passing Content-Type causes GCS to return 403
+          # SignatureDoesNotMatch error.
+          resp, content = http_client.request(
+              signed_url, method='PUT', body=file_data
+          )
+          if resp.status in (200, 201, 204):
+            break
+          if resp.status in retryable_statuses and attempt < max_attempts:
+            logging.warning(
+                'Upload to signed URL %s failed with retryable status %s.'
+                ' Retrying in %.1fs...',
+                signed_url,
+                resp.status,
+                backoff,
+            )
+            time.sleep(backoff)
+            backoff = min(backoff * backoff_multiplier, max_backoff)
+            continue
+          raise RuntimeError(
+              f'Upload to signed URL {signed_url} failed with status'
+              f" {resp.status}: {content.decode('utf-8') if content else ''}"
+          )
+        except (httplib2.HttpLib2Error, IOError) as e:
+          if attempt == max_attempts:
+            raise
+          logging.warning(
+              'Upload to signed URL %s failed with exception %s. Retrying in'
+              ' %.1fs...',
+              signed_url,
+              e,
+              backoff,
+          )
+          time.sleep(backoff)
+          backoff = min(backoff * backoff_multiplier, max_backoff)
+
+    clone_body = converters.to_v4_test_artifact_dict(metadata or {})
+    return v4_client.clone_test_artifact(
+        resource_id=resource_id,
+        invocation_id=invocation_id,
+        upload_token=upload_token,
+        body=clone_body,
+    )
