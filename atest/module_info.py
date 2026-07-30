@@ -508,6 +508,7 @@ class ModuleInfo:
     self.path_to_module_info = path_to_module_info or {}
     self.mod_info_file_path = mod_info_file_path
     self._get_testable_modules = get_testable_modules
+    self._module_deps_cache: Dict[str, Set[str]] = {}
 
   def is_module(self, name):
     """Return True if name is a module, False otherwise."""
@@ -890,6 +891,36 @@ class ModuleInfo:
       return Path(self.root_dir) / mod_path[0] / filename
     return Path()
 
+  def _compute_transitive_dependencies(self, root_module: str) -> Set[str]:
+    """Find all reachable dependencies from root_module."""
+    deps: Set[str] = set()
+    queue = collections.deque()
+    mod_info = self.get_module_info(root_module)
+    if not mod_info:
+      return deps
+
+    direct_deps = mod_info.get(constants.MODULE_DEPENDENCIES) or []
+    for dep in direct_deps:
+      if dep not in deps:
+        deps.add(dep)
+        queue.append(dep)
+
+    while queue:
+      curr = queue.popleft()
+      if curr in self._module_deps_cache:
+        cached_deps = self._module_deps_cache[curr]
+        for dep in cached_deps:
+          if dep not in deps:
+            deps.add(dep)
+      else:
+        curr_info = self.get_module_info(curr)
+        if curr_info:
+          for dep in curr_info.get(constants.MODULE_DEPENDENCIES) or []:
+            if dep not in deps:
+              deps.add(dep)
+              queue.append(dep)
+    return deps
+
   def get_module_dependency(self, module_name, depend_on=None):
     """Get the dependency sets for input module.
 
@@ -902,25 +933,15 @@ class ModuleInfo:
     Returns:
         Set of dependency modules.
     """
-    if not depend_on:
-      depend_on = set()
-    deps = set()
-    mod_info = self.get_module_info(module_name)
-    if not mod_info:
-      return deps
-    mod_deps = set(mod_info.get(constants.MODULE_DEPENDENCIES, []))
-    # Remove item in deps if it already in depend_on:
-    mod_deps = mod_deps - depend_on
-    deps = deps.union(mod_deps)
-    for mod_dep in mod_deps:
-      deps = deps.union(
-          set(
-              self.get_module_dependency(
-                  mod_dep, depend_on=depend_on.union(deps)
-              )
-          )
-      )
-    return deps
+    if module_name in self._module_deps_cache:
+      all_deps = self._module_deps_cache[module_name]
+    else:
+      all_deps = self._compute_transitive_dependencies(module_name)
+      self._module_deps_cache[module_name] = all_deps
+
+    if depend_on:
+      return all_deps.difference(depend_on)
+    return set(all_deps)
 
   def get_install_module_dependency(self, module_name, depend_on=None):
     """Get the dependency set for the given modules with installed path.

@@ -481,6 +481,39 @@ class ModuleInfoUnittests(unittest.TestCase):
         mod_info.get_module_dependency('dep_test_module'), expect_deps
     )
 
+  def test_get_module_dependency_specialized_suites(self):
+    """Test memoized BFS dependency resolution on specialized test suites."""
+    mod_info = module_info.ModuleInfo()
+    mod_info.name_to_module_info = {
+        'RavenwoodUiTest_exp': {
+            'dependencies': ['ravenwood-runtime', 'tradefed'],
+            'compatibility_suites': ['ravenwood-tests'],
+        },
+        'ravenwood-runtime': {
+            'dependencies': ['openjdk-host'],
+        },
+        'tradefed': {
+            'dependencies': ['guava'],
+        },
+        'openjdk-host': {'dependencies': []},
+        'guava': {'dependencies': []},
+        'RobolectricTest': {
+            'dependencies': ['robolectric-host-android_all', 'tradefed'],
+            'compatibility_suites': ['robolectric-tests'],
+        },
+        'robolectric-host-android_all': {'dependencies': []},
+    }
+    ravenwood_deps = mod_info.get_module_dependency('RavenwoodUiTest_exp')
+    self.assertIn('ravenwood-runtime', ravenwood_deps)
+    self.assertIn('openjdk-host', ravenwood_deps)
+    self.assertIn('tradefed', ravenwood_deps)
+    self.assertIn('RavenwoodUiTest_exp', mod_info._module_deps_cache)
+
+    robo_deps = mod_info.get_module_dependency('RobolectricTest')
+    self.assertIn('robolectric-host-android_all', robo_deps)
+    self.assertIn('tradefed', robo_deps)
+    self.assertIn('RobolectricTest', mod_info._module_deps_cache)
+
   def test_get_install_module_dependency(self):
     """Test get_install_module_dependency."""
     loader = module_info.Loader(
