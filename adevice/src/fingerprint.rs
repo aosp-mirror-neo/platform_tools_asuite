@@ -765,12 +765,16 @@ mod tests {
                     matching_file_fingerprint(file_name, data, &result),
                     "mismatch on {file_name:?} {data:?}"
                 ),
-                FileType::Directory => assert!(result
+                FileType::Directory => assert!(
+                    result
+                        .get(&PathBuf::from(file_name))
+                        .is_some_and(|d| d.file_type == FileType::Directory)
+                ),
+                FileType::Symlink => {
+                    assert!(result
                     .get(&PathBuf::from(file_name))
-                    .is_some_and(|d| d.file_type == FileType::Directory)),
-                FileType::Symlink => assert!(result
-                    .get(&PathBuf::from(file_name))
-                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data)),
+                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data))
+                }
             };
         }
     }
@@ -830,9 +834,11 @@ mod tests {
                     matching_file_fingerprint(file_name, data, &result),
                     "mismatch on {file_name:?} {data:?}"
                 ),
-                FileType::Directory => assert!(result
-                    .get(&PathBuf::from(file_name))
-                    .is_some_and(|d| d.file_type == FileType::Directory)),
+                FileType::Directory => assert!(
+                    result
+                        .get(&PathBuf::from(file_name))
+                        .is_some_and(|d| d.file_type == FileType::Directory)
+                ),
                 _ => (),
             };
         }
@@ -883,12 +889,16 @@ mod tests {
                     matching_file_fingerprint(file_name, data, &result),
                     "mismatch on {file_name:?} {data:?}"
                 ),
-                FileType::Directory => assert!(result
+                FileType::Directory => assert!(
+                    result
+                        .get(&PathBuf::from(file_name))
+                        .is_some_and(|d| d.file_type == FileType::Directory)
+                ),
+                FileType::Symlink => {
+                    assert!(result
                     .get(&PathBuf::from(file_name))
-                    .is_some_and(|d| d.file_type == FileType::Directory)),
-                FileType::Symlink => assert!(result
-                    .get(&PathBuf::from(file_name))
-                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data)),
+                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data))
+                }
             };
         }
     }
@@ -918,12 +928,16 @@ mod tests {
                     matching_file_fingerprint(file_name, data, &result),
                     "mismatch on {file_name:?} {data:?}"
                 ),
-                FileType::Directory => assert!(result
+                FileType::Directory => assert!(
+                    result
+                        .get(&PathBuf::from(file_name))
+                        .is_some_and(|d| d.file_type == FileType::Directory)
+                ),
+                FileType::Symlink => {
+                    assert!(result
                     .get(&PathBuf::from(file_name))
-                    .is_some_and(|d| d.file_type == FileType::Directory)),
-                FileType::Symlink => assert!(result
-                    .get(&PathBuf::from(file_name))
-                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data)),
+                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data))
+                }
             }
         }
 
@@ -941,12 +955,16 @@ mod tests {
                     matching_file_fingerprint(file_name, data, &result2),
                     "mismatch on {file_name:?} {data:?}"
                 ),
-                FileType::Directory => assert!(result2
+                FileType::Directory => assert!(
+                    result2
+                        .get(&PathBuf::from(file_name))
+                        .is_some_and(|d| d.file_type == FileType::Directory)
+                ),
+                FileType::Symlink => {
+                    assert!(result
                     .get(&PathBuf::from(file_name))
-                    .is_some_and(|d| d.file_type == FileType::Directory)),
-                FileType::Symlink => assert!(result
-                    .get(&PathBuf::from(file_name))
-                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data)),
+                    .is_some_and(|s| s.file_type == FileType::Symlink && &s.symlink == data))
+                }
             }
         }
     }

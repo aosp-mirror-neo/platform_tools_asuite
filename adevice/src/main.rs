@@ -32,10 +32,10 @@ fn main() -> Result<()> {
     let total_time = std::time::Instant::now();
     let host = RealHost::new();
 
-    let mut args: Vec<String> = std::env::args().collect();
-    if is_agentic_invocation() && !args.iter().any(|arg| arg == "-q" || arg == "--quiet") {
-        println!("Adding --quiet because we're running under an agentic tool");
-        args.push("--quiet".to_string());
+    let args: Vec<String> = std::env::args().collect();
+    if is_agentic_invocation() {
+        println!("Disabling interactive progress animations for agentic tool invocation");
+        progress::set_quiet(true);
     }
     let cli = cli::Cli::parse_from(args);
 

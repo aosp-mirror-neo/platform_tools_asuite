@@ -3,13 +3,13 @@
 use crate::adevice::Profiler;
 use adevice_proto::clientanalytics::LogEvent;
 use adevice_proto::clientanalytics::LogRequest;
+use adevice_proto::user_log::AdeviceLogEvent;
+use adevice_proto::user_log::Duration;
 use adevice_proto::user_log::adevice_log_event::AdeviceActionEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceExitEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceStartEvent;
-use adevice_proto::user_log::AdeviceLogEvent;
-use adevice_proto::user_log::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use std::env;
 use std::fs;
 use std::process::{Command, Stdio};
