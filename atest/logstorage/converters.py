@@ -17,7 +17,6 @@
 from typing import Any
 from atest.proto.antsv4 import ants_common_pb2
 from atest.proto.antsv4 import invocation_pb2
-from atest.proto.antsv4 import test_artifact_pb2
 from atest.proto.antsv4 import test_result_pb2
 from atest.proto.antsv4 import work_unit_pb2
 from google.protobuf import json_format
@@ -133,7 +132,10 @@ def to_v4_test_result(v3_dict):
   proto.work_unit_id = str(v3_dict.get('workUnitId') or '')
 
   status_str = str(
-      v3_dict.get('testStatus') or v3_dict.get('status') or ''
+      v3_dict.get('testStatus')
+      or v3_dict.get('test_status')
+      or v3_dict.get('status')
+      or ''
   ).upper()
   status_map = {
       'PASS': ants_common_pb2.PASS,
@@ -254,29 +256,3 @@ def to_v4_batch_test_results_dict(
 
   v4_list = [to_v4_test_result_dict(tr) for tr in v3_list]
   return {'testResults': v4_list}
-
-
-def to_v4_test_artifact(v3_dict):
-  """Convert V3 test artifact metadata to V4 BuildArtifactMetadata proto."""
-  proto = test_artifact_pb2.BuildArtifactMetadata()
-  artifact_type = str(
-      v3_dict.get('artifactType') or v3_dict.get('artifact_type') or ''
-  )
-  if artifact_type:
-    proto.artifact_type = artifact_type
-
-  content_type = str(
-      v3_dict.get('contentType') or v3_dict.get('content_type') or ''
-  )
-  if content_type:
-    proto.content_type = content_type
-
-  return proto
-
-
-def to_v4_test_artifact_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
-  """Convert V3 test artifact metadata to V4 dict for REST API."""
-  proto = to_v4_test_artifact(v3_dict)
-  if hasattr(proto, 'to_dict'):
-    return proto.to_dict()
-  return json_format.MessageToDict(proto, preserving_proto_field_name=False)
