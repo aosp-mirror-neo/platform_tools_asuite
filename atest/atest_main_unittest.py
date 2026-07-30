@@ -18,6 +18,7 @@
 
 # pylint: disable=invalid-name
 
+import argparse
 import datetime
 from importlib import reload
 import os
@@ -206,6 +207,33 @@ class AtestUnittests(unittest.TestCase):
             atest_main._has_valid_test_mapping_args(parsed_args),
             f'Failed to validate: {args}',
         )
+
+  @mock.patch.object(
+      atest_configs, 'GLOBAL_ARGS', mock.MagicMock(wait_for_debugger=False)
+  )
+  @mock.patch.object(
+      atest_main.result_reporter, 'ResultReporter', autospec=True
+  )
+  def test_test_mapping_execution_plan_fail_fast(self, mock_reporter_cls):
+    """Test _TestMappingExecutionPlan aborts remaining invocations on failure when fail-fast is set."""
+    mock_reporter = mock.MagicMock(failed_tests=['FailedTest'])
+    mock_reporter.print_summary.return_value = ExitCode.TEST_FAILURE
+    mock_reporter_cls.return_value = mock_reporter
+
+    inv1 = mock.MagicMock(
+        test_infos=['test1'],
+        run_all_tests=mock.MagicMock(return_value=ExitCode.TEST_FAILURE),
+    )
+    inv2 = mock.MagicMock(test_infos=['test2'])
+
+    plan = atest_main._TestMappingExecutionPlan(
+        args=atest_configs.GLOBAL_ARGS,
+        extra_args={constants.FAIL_FAST: True},
+        test_infos=[],
+        test_type_to_invocations={'presubmit': [inv1, inv2]},
+    )
+    self.assertEqual(plan.execute(), ExitCode.TEST_FAILURE)
+    inv2.run_all_tests.assert_not_called()
 
   @mock.patch.object(atest_utils, 'are_all_devices_offline', autospec=True)
   @mock.patch.object(atest_utils, 'get_adb_devices', autospec=True)
@@ -452,6 +480,18 @@ class AtestMainUnitTests(unittest.TestCase):
             [t_info], args
         )
         assert_func(args_original, args)
+
+  @mock.patch('atest.atest_utils.print_and_log_warning')
+  def test_inject_default_args_mobly_fail_fast_warning(self, mock_log_warning):
+    """Tests that fail-fast with Mobly logs a warning."""
+    mobly_tinfo = test_info.TestInfo(
+        'mobly_test', 'MoblyTestRunner', set()
+    )
+    args = argparse.Namespace(fail_fast=True)
+    atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
+        [mobly_tinfo], args
+    )
+    mock_log_warning.assert_called_once()
 
   @mock.patch.object(
       atest_main._AtestMain, '_get_build_targets', return_value=None

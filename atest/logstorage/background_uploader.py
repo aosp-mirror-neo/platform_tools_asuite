@@ -21,11 +21,14 @@ import os
 import pathlib
 import subprocess
 import sys
+from atest import atest_enum
 from atest import constants
+from atest import rollout_control
 from atest.logstorage import ants_v4_client
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
 from atest.logstorage import logstorage_utils
+from atest.metrics import metrics
 from atest.tf_proto import invocation_context_pb2
 
 # Import Tradefed Proto modules
@@ -220,10 +223,10 @@ class ReplayEngine:
             'description': f'Module: {current_module_name}',
             'type': 'TF_MODULE',
         }
-        # V4 Shadowing
-        ants_v4_helper.log_shadow_workunit_insert(wu_body)
-        res = self._client.client.workunit().insert(body=wu_body).execute()
-        current_workunit_id = res['id']
+        res = self._client.insert_work_unit(wu_body)
+        current_workunit_id = (
+            res['id'] if isinstance(res, dict) else res.work_unit_id
+        )
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error(
             'Failed to process module record %s: %s', record.test_record_id, e
@@ -236,10 +239,10 @@ class ReplayEngine:
           'description': f'Run: {record.test_record_id}',
           'type': 'TF_TEST_RUN',
       }
-      # V4 Shadowing
-      ants_v4_helper.log_shadow_workunit_insert(wu_body)
-      res = self._client.client.workunit().insert(body=wu_body).execute()
-      current_workunit_id = res['id']
+      res = self._client.insert_work_unit(wu_body)
+      current_workunit_id = (
+          res['id'] if isinstance(res, dict) else res.work_unit_id
+      )
     else:
       # Test Level
       try:
@@ -427,18 +430,67 @@ class ReplayEngine:
       ants_v4_helper.log_shadow_testartifact_update(
           resource_id=resource_id, artifact_dict=metadata
       )
-      self._client.client.testartifact().update(
-          resourceId=resource_id,
-          invocationId=self._invocation_id,
-          workUnitId=workunit_id or self._workunit_id,
-          body=metadata,
-          legacyTestResultId=self._legacy_test_result_id,
-          media_body=http.MediaFileUpload(log_path),
-      ).execute(num_retries=3)
+      if rollout_control.write_to_ants_v4.is_enabled():
+        try:
+          self._client.upload_test_artifact(
+              resource_id=resource_id,
+              invocation_id=self._invocation_id,
+              work_unit_id=workunit_id or self._workunit_id,
+              artifact_path=log_path,
+              metadata=metadata,
+          )
+          logging.info(
+              '[AnTS V4] Success uploading test artifact %s.', resource_id
+          )
+          self._uploaded_artifacts[log_name] = resource_id
+          self._uploaded_physical_paths.add(log_path.resolve())
+          return resource_id
+        except Exception as e:  # pylint: disable=broad-exception-caught
+          err_str = str(e).lower()
+          if (
+              'alreadyexists' in err_str
+              or 'status 409' in err_str
+              or 'aborted' in err_str
+          ):
+            logging.error(
+                '[AnTS V4] upload_test_artifact encountered state conflict'
+                ' before failing: %s',
+                e,
+            )
+            raise
+          logging.error(
+              '[AnTS V4 Fallback] upload_test_artifact failed with %s. Falling'
+              ' back to V3.',
+              e,
+          )
+          metrics.LocalDetectEvent(
+              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE_FALLBACK,
+              result=1,
+          )
+          self._client.client.testartifact().update(
+              resourceId=resource_id,
+              invocationId=self._invocation_id,
+              workUnitId=workunit_id or self._workunit_id,
+              body=metadata,
+              legacyTestResultId=self._legacy_test_result_id,
+              media_body=http.MediaFileUpload(log_path),
+          ).execute(num_retries=3)
+          self._uploaded_artifacts[log_name] = resource_id
+          self._uploaded_physical_paths.add(log_path.resolve())
+          return resource_id
+      else:
+        self._client.client.testartifact().update(
+            resourceId=resource_id,
+            invocationId=self._invocation_id,
+            workUnitId=workunit_id or self._workunit_id,
+            body=metadata,
+            legacyTestResultId=self._legacy_test_result_id,
+            media_body=http.MediaFileUpload(log_path),
+        ).execute(num_retries=3)
 
-      self._uploaded_artifacts[log_name] = resource_id
-      self._uploaded_physical_paths.add(log_path.resolve())
-      return resource_id
+        self._uploaded_artifacts[log_name] = resource_id
+        self._uploaded_physical_paths.add(log_path.resolve())
+        return resource_id
     except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to upload/associate log %s: %s', log_path, e)
       return None

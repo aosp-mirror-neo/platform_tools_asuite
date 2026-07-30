@@ -432,7 +432,7 @@ fn get_update_commands(
     }
 
     // 3. Prevent updates if there are shadow APKs installed on the device.
-    shadow_apk_check(stdout, status_per_file, quiet)?;
+    shadow_apk_check(stdout, status_per_file)?;
 
     // 4. Ensure all staging modules have been built before updating.
     #[allow(clippy::len_zero)]
@@ -516,30 +516,40 @@ enum PushState {
     UntrackOrBuild,
     /// The apk was `installed` on top of the system image.  It will shadow any push
     /// we make to the system partitions.  It should be explicitly installed or uninstalled, not pushed.
-    // TODO(rbraunstein): Store package name and path to file on disk so we can print a better
-    // message to the user.
-    ApkInstalled,
+    ApkInstalled(String),
 }
 
 impl PushState {
     /// Message to print indicating what actions the user should take based on the
     /// state of the file.
-    pub fn get_action_msg(self) -> String {
+    pub fn get_action_msg(&self) -> &'static str {
         match self {
-	    PushState::Push => "Ready to push:\n  (These files are out of date on the device and will be pushed when you run `adevice update`)".to_string(),
-	    // Note: we don't print up to date files.
-	    PushState::UpToDate => "Up to date:  (These files are up to date on the device. There is nothing to do.)".to_string(),
-	    PushState::TrackOrClean => "Untracked pushed files:\n  (These files are not tracked but exist on the device and host.)\n  (Use `adevice track` for the appropriate module to have them pushed.)".to_string(),
-	    PushState::TrackAndBuildOrClean => "Stale device files:\n  (These files are on the device, but not built or tracked.)\n  (They will be cleaned with `adevice update` or `adevice clean`.)".to_string(),
-	    PushState::TrackOrMakeClean => "Untracked built files:\n  (These files are in the build tree but not tracked or on the device.)\n  (You might want to `adevice track` the module.  It is safe to do nothing.)".to_string(),
-	    PushState::UntrackOrBuild => "Unbuilt files:\n  (These files should be built so the device can be updated.)\n  (Rebuild and `adevice update`)".to_string(),
-	    PushState::ApkInstalled => format!("ADB Installed files:\n{RED_WARNING_LINE}  (These files were installed with `adb install` or similar.  Pushing to the system partition will not make them available.)\n  (Either `adb uninstall` these packages or `adb install` by hand.`)"),
-	}
+            PushState::Push => {
+                "Ready to push:\n  (These files are out of date on the device and will be pushed when you run `adevice update`)"
+            }
+            PushState::UpToDate => {
+                "Up to date:  (These files are up to date on the device. There is nothing to do.)"
+            }
+            PushState::TrackOrClean => {
+                "Untracked pushed files:\n  (These files are not tracked but exist on the device and host.)\n  (Use `adevice track` for the appropriate module to have them pushed.)"
+            }
+            PushState::TrackAndBuildOrClean => {
+                "Stale device files:\n  (These files are on the device, but not built or tracked.)\n  (They will be cleaned with `adevice update` or `adevice clean`.)"
+            }
+            PushState::TrackOrMakeClean => {
+                "Untracked built files:\n  (These files are in the build tree but not tracked or on the device.)\n  (You might want to `adevice track` the module.  It is safe to do nothing.)"
+            }
+            PushState::UntrackOrBuild => {
+                "Unbuilt files:\n  (These files should be built so the device can be updated.)\n  (Rebuild and `adevice update`)"
+            }
+            PushState::ApkInstalled(_) => {
+                "ADB Installed files:\n  \x1b[1;31m!! Warning: !!\x1b[0m\n  (These files were installed with `adb install` or similar.  Pushing to the system partition will not make them available.)"
+            }
+        }
     }
 }
 
 // TODO(rbraunstein): Create a struct for each of the sections above for better formatting.
-const RED_WARNING_LINE: &str = "  \x1b[1;31m!! Warning: !!\x1b[0m\n";
 
 /// Group each file by state and print the state message followed by the files in that state.
 fn print_status(
@@ -555,7 +565,7 @@ fn print_status(
         PushState::UntrackOrBuild,
         // Skip APKInstalled, it is handleded in shadow_apk_check.
     ] {
-        print_files_in_state(stdout, files, state, quiet)?;
+        print_files_in_state(stdout, files, &state, quiet)?;
     }
     Ok(())
 }
@@ -572,21 +582,21 @@ fn installed_apk_action(
         return Ok(PushState::Push);
     }
     // See if this file was installed.
-    if is_apk_installed(&product_out.join(file), installed_packages)? {
-        Ok(PushState::ApkInstalled)
+    if let Some(package) = is_apk_installed(&product_out.join(file), installed_packages)? {
+        Ok(PushState::ApkInstalled(package))
     } else {
         Ok(PushState::Push)
     }
 }
 
 /// Determine if the given apk has been installed via `adb install`.
-/// This will allow us to decide if pushing to /system will cause problems because the
-/// version we push would be shadowed by the `installed` version.
-/// Run PackageManager commands from the shell to check if something is installed.
-/// If this is a problem, we can build something in to adevice_fingerprint that
-/// calls PackageManager#getInstalledApplications.
-/// adb exec-out pm list packages  -s -f
-fn is_apk_installed(host_path: &Path, installed_packages: &HashSet<String>) -> Result<bool> {
+/// Runs `aapt2 dump permissions` on the host APK to extract its package name,
+/// and checks if `installed_packages` contains it.
+/// Returns `Ok(Some(package))` with the package name if installed, or `Ok(None)`.
+fn is_apk_installed(
+    host_path: &Path,
+    installed_packages: &HashSet<String>,
+) -> Result<Option<String>> {
     let host_apk_path = host_path.as_os_str().to_str().unwrap();
     let aapt_output = std::process::Command::new("aapt2")
         .args(["dump", "permissions", host_apk_path])
@@ -601,7 +611,7 @@ fn is_apk_installed(host_path: &Path, installed_packages: &HashSet<String>) -> R
     match package_from_aapt_dump_output(aapt_output.stdout) {
         Ok(package) => {
             debug!("AAPT dump found package: {package}");
-            Ok(installed_packages.contains(&package))
+            if installed_packages.contains(&package) { Ok(Some(package)) } else { Ok(None) }
         }
         Err(e) => bail!("Unable to run aapt2 to get package information {e:?}"),
     }
@@ -707,16 +717,16 @@ fn collect_status_per_file(
 fn print_files_in_state(
     stdout: &mut impl Write,
     files: &HashMap<PathBuf, PushState>,
-    push_state: PushState,
+    push_state: &PushState,
     quiet: bool,
 ) -> Result<()> {
     let filtered_files: HashMap<&PathBuf, &PushState> =
-        files.iter().filter(|(_, state)| *state == &push_state).collect();
+        files.iter().filter(|(_, state)| *state == push_state).collect();
 
     if filtered_files.is_empty() {
         return Ok(());
     }
-    writeln!(stdout, "{}", &push_state.get_action_msg())?;
+    writeln!(stdout, "{}", push_state.get_action_msg())?;
     if !quiet {
         let file_list_output = filtered_files
             .keys()
@@ -738,29 +748,31 @@ fn get_product_out_from_env() -> Option<PathBuf> {
 
 /// Prints uninstall commands for every package installed
 /// Bails if there are any installed packages.
-fn shadow_apk_check(
-    stdout: &mut impl Write,
-    files: &HashMap<PathBuf, PushState>,
-    quiet: bool,
-) -> Result<()> {
-    let filtered_files: HashMap<&PathBuf, &PushState> =
-        files.iter().filter(|(_, state)| *state == &PushState::ApkInstalled).collect();
+fn shadow_apk_check(stdout: &mut impl Write, files: &HashMap<PathBuf, PushState>) -> Result<()> {
+    let filtered_files: Vec<(&PathBuf, &String)> = files
+        .iter()
+        .filter_map(|(path, state)| match state {
+            PushState::ApkInstalled(package) => Some((path, package)),
+            _ => None,
+        })
+        .collect();
 
     if filtered_files.is_empty() {
         return Ok(());
     }
 
-    writeln!(stdout, "{}", PushState::ApkInstalled.get_action_msg())?;
-    if !quiet {
-        let file_list_output = filtered_files
-            .keys()
-            .sorted()
-            .map(|path| format!("adb uninstall {};", path.display()))
-            .collect::<Vec<String>>()
-            .join("\n");
-        writeln!(stdout, "{file_list_output}")?;
+    let mut sorted_files = filtered_files;
+    sorted_files.sort_by_key(|(path, _)| *path);
+
+    writeln!(stdout, "{}", PushState::ApkInstalled(String::new()).get_action_msg())?;
+    for (path, package) in &sorted_files {
+        writeln!(stdout, "\t{} (package: {})", path.display(), package)?;
     }
-    bail!("{} shadowing apks found. Uninstall to continue.", filtered_files.keys().len());
+    writeln!(stdout, "  (Either `adb uninstall` these packages or `adb install` by hand.)")?;
+    for (_, package) in &sorted_files {
+        writeln!(stdout, "\tadb uninstall {}", package)?;
+    }
+    bail!("{} shadowing apks found. Uninstall to continue.", sorted_files.len());
 }
 
 /// Return all path components of file_path up to a passed partition.
@@ -947,7 +959,7 @@ mod tests {
     fn test_shadow_apk_check_no_shadowing_apks() -> Result<()> {
         let mut output = Vec::new();
         let files = &HashMap::from([(PathBuf::from("/system/app1.apk"), PushState::Push)]);
-        let result = shadow_apk_check(&mut output, files, false);
+        let result = shadow_apk_check(&mut output, files);
 
         assert!(result.is_ok());
         assert!(output.is_empty());
@@ -959,17 +971,42 @@ mod tests {
         let mut output = Vec::new();
         let files = &HashMap::from([
             (PathBuf::from("/system/app1.apk"), PushState::Push),
-            (PathBuf::from("/data/app2.apk"), PushState::ApkInstalled),
-            (PathBuf::from("/data/app3.apk"), PushState::ApkInstalled),
+            (
+                PathBuf::from("/data/app2.apk"),
+                PushState::ApkInstalled("com.example.app2".to_string()),
+            ),
+            (
+                PathBuf::from("/data/app3.apk"),
+                PushState::ApkInstalled("com.example.app3".to_string()),
+            ),
         ]);
-        let result = shadow_apk_check(&mut output, files, false);
+        let result = shadow_apk_check(&mut output, files);
         assert!(result.is_err());
         let output_str = String::from_utf8(output).unwrap();
         assert!(
             output_str.contains("Either `adb uninstall` these packages or `adb install` by hand.")
         );
-        assert!(output_str.contains("adb uninstall /data/app2.apk;"));
-        assert!(output_str.contains("adb uninstall /data/app3.apk;"));
+        assert!(output_str.contains("/data/app2.apk (package: com.example.app2)"));
+        assert!(output_str.contains("adb uninstall com.example.app2"));
+        assert!(output_str.contains("adb uninstall com.example.app3"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_shadow_apk_check_prints_packages_even_in_quiet_mode() -> Result<()> {
+        let mut output = Vec::new();
+        let files = &HashMap::from([(
+            PathBuf::from("/system/priv-app/Settings/Settings.apk"),
+            PushState::ApkInstalled("com.android.settings".to_string()),
+        )]);
+        let result = shadow_apk_check(&mut output, files);
+        assert!(result.is_err());
+        let output_str = String::from_utf8(output).unwrap();
+        assert!(
+            output_str
+                .contains("/system/priv-app/Settings/Settings.apk (package: com.android.settings)")
+        );
+        assert!(output_str.contains("adb uninstall com.android.settings"));
         Ok(())
     }
 

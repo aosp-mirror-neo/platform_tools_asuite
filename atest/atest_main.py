@@ -1103,6 +1103,16 @@ class _AtestMain:
       perf_mode.set_default_argument_values(args)
       perf_mode.set_custom_arguments_based_on_test_infos(args, test_infos)
 
+    if getattr(args, 'fail_fast', False):
+      for tinfo in test_infos:
+        if tinfo.test_runner == 'MoblyTestRunner':
+          atest_utils.print_and_log_warning(
+              'Method-level --fail-fast is not supported within Mobly test'
+              ' cases; however, fail-fast will still apply across test modules'
+              ' and invocations.'
+          )
+          break
+
   def _handle_list_modules(self) -> int:
     """Print the testable modules for a given suite.
 
@@ -1805,9 +1815,20 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
       tests_exit_code = ExitCode.SUCCESS
       for invocation in invocations:
         tests_exit_code |= invocation.run_all_tests(reporter)
+        if constants.FAIL_FAST in self._extra_args and (
+            tests_exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
+        ):
+          atest_utils.print_and_log_warning(
+              'Fail-fast triggered: Aborting remaining test commands.'
+          )
+          break
 
       atest_execution_info.AtestExecutionInfo.result_reporters.append(reporter)
       test_results.append((tests_exit_code, reporter, test_type))
+      if constants.FAIL_FAST in self._extra_args and (
+          tests_exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
+      ):
+        break
 
     all_tests_exit_code = ExitCode.SUCCESS
     failed_tests = []
