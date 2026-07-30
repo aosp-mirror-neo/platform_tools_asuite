@@ -878,3 +878,60 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     )
     mock_list_exec.execute.assert_called_once()
 
+  @mock.patch('httplib2.Http')
+  @mock.patch(
+      'builtins.open', new_callable=mock.mock_open, read_data=b'content'
+  )
+  @mock.patch('atest.logstorage.converters.to_v4_test_artifact_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_upload_test_artifact_v4_success(
+      self,
+      mock_build,
+      mock_v4_client_cls,
+      mock_to_v4_artifact,
+      mock_file,
+      mock_http_cls,
+  ):
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.get_test_artifact_upload_url.return_value = {
+        'signedUrl': 'http://gcs/upload',
+        'uploadToken': 'tok-123',
+    }
+    mock_v4_client.clone_test_artifact.return_value = {'resourceId': 'res-1'}
+    mock_to_v4_artifact.return_value = {'contentType': 'text/plain'}
+
+    mock_http = mock_http_cls.return_value
+    mock_resp = mock.MagicMock()
+    mock_resp.status = 200
+    mock_http.request.return_value = (mock_resp, b'OK')
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.upload_test_artifact(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        artifact_path='/tmp/log.txt',
+        metadata={'contentType': 'text/plain'},
+    )
+
+    mock_v4_client.get_test_artifact_upload_url.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        result_id=None,
+    )
+    mock_http.request.assert_called_once_with(
+        'http://gcs/upload',
+        method='PUT',
+        body=b'content',
+        headers={'Content-Type': 'text/plain'},
+    )
+    mock_v4_client.clone_test_artifact.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        upload_token='tok-123',
+        body={'contentType': 'text/plain'},
+    )
+    self.assertEqual(res, {'resourceId': 'res-1'})
+
