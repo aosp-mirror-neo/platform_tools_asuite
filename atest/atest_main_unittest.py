@@ -18,6 +18,7 @@
 
 # pylint: disable=invalid-name
 
+import argparse
 import datetime
 from importlib import reload
 import os
@@ -479,6 +480,18 @@ class AtestMainUnitTests(unittest.TestCase):
             [t_info], args
         )
         assert_func(args_original, args)
+
+  @mock.patch('atest.atest_utils.print_and_log_warning')
+  def test_inject_default_args_mobly_fail_fast_warning(self, mock_log_warning):
+    """Tests that fail-fast with Mobly logs a warning."""
+    mobly_tinfo = test_info.TestInfo(
+        'mobly_test', 'MoblyTestRunner', set()
+    )
+    args = argparse.Namespace(fail_fast=True)
+    atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
+        [mobly_tinfo], args
+    )
+    mock_log_warning.assert_called_once()
 
   @mock.patch.object(
       atest_main._AtestMain, '_get_build_targets', return_value=None
