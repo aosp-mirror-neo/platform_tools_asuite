@@ -185,7 +185,6 @@ class _SimpleUploadingClient:
       ).execute(num_retries=num_of_retries)
 
 
-
 class _LogUploadSession:
   """A class to handle log uploading to AnTS."""
 

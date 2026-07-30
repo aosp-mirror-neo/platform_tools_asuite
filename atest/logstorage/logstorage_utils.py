@@ -366,11 +366,9 @@ class BuildClient:
     try:
       if hasattr(self, 'creds') and self.creds:
         v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-        v4_invs = (
-            v4_client.list_invocations(
-                inv.invocation_id, max_results=10
-            ).get('invocations', [])
-        )
+        v4_invs = v4_client.list_invocations(
+            inv.invocation_id, max_results=10
+        ).get('invocations', [])
     except Exception as v4_e:  # pylint: disable=broad-exception-caught
       logging.warning(
           '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
@@ -474,9 +472,7 @@ class BuildClient:
       )
 
     if v3_res and v4_res:
-      ants_v4_helper.compare_invocation_responses(
-          invocation_id, v3_res, v4_res
-      )
+      ants_v4_helper.compare_invocation_responses(invocation_id, v3_res, v4_res)
 
     if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_res:
       return records.InvocationRecord.from_v4_dict(v4_res)

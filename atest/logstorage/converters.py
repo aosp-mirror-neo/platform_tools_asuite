@@ -283,5 +283,3 @@ def to_v4_test_artifact_dict(v3_dict: dict[str, Any]) -> dict[str, Any]:
   if hasattr(proto, 'to_dict'):
     return proto.to_dict()
   return json_format.MessageToDict(proto, preserving_proto_field_name=False)
-
-

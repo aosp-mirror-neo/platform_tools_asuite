@@ -406,7 +406,11 @@ class SimpleUploadingClientTest(unittest.TestCase):
   @patch('atest.logstorage.logstorage_utils.BuildClient')
   @patch('atest.rollout_control.write_to_ants_v4.is_enabled')
   def test_initialize_invocation_v4_skips_dummy_test_result(
-      self, mock_is_enabled, mock_build_client, mock_upload_flow, mock_discovery_build
+      self,
+      mock_is_enabled,
+      mock_build_client,
+      mock_upload_flow,
+      mock_discovery_build,
   ):
     mock_is_enabled.return_value = True
 

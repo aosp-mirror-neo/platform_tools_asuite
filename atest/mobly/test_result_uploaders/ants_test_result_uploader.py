@@ -8,6 +8,7 @@ from typing import Any, Dict
 from atest import atest_enum
 from atest import constants
 from atest import result_reporter
+from atest import rollout_control
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
@@ -140,21 +141,30 @@ class AntsTestResultUploader:
     """Bulk upload all recorded test results."""
     if not (self.enabled and self._test_results):
       return
+    invocation_id = (
+        self._invocation.get('invocationId')
+        if isinstance(self._invocation, dict)
+        else getattr(self._invocation, 'invocation_id', None)
+    )
     ants_v4_helper.log_shadow_testresult_bulkinsert(
         list(self._test_results.values()),
-        invocation_id=self._invocation.invocation_id,
+        invocation_id=invocation_id,
     )
     response = self._build_client.bulk_insert_test_results(
-        self._invocation.invocation_id,
+        invocation_id,
         {'testResults': list(self._test_results.values())},
     )
     logging.debug('Uploaded test results: %s', response)
 
   def _upload_single_file(
-      self, path: str, base_dir: str, legacy_result_id: str
+      self, path: str, base_dir: str, legacy_result_id: str | None
   ):
     """Upload a single test file to build storage."""
-    invocation_id = self._invocation.invocation_id
+    invocation_id = (
+        self._invocation.get('invocationId')
+        if isinstance(self._invocation, dict)
+        else getattr(self._invocation, 'invocation_id', None)
+    )
     workunit_id = self._current_workunit['id']
     name = os.path.join(workunit_id, os.path.relpath(path, base_dir))
     metadata = {
@@ -163,6 +173,48 @@ class AntsTestResultUploader:
         'name': name,
     }
     logging.debug('Uploading test artifact file %s', name)
+
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        self._build_client.upload_test_artifact(
+            resource_id=name,
+            invocation_id=invocation_id,
+            work_unit_id=workunit_id,
+            artifact_path=path,
+            metadata=metadata,
+        )
+        logging.info(
+            '[AnTS V4] Mobly success uploading test artifact %s.', name
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
+            result=2,
+        )
+        return
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        err_str = str(e).lower()
+        if (
+            'alreadyexists' in err_str
+            or 'status 409' in err_str
+            or 'aborted' in err_str
+        ):
+          logging.error(
+              '[AnTS V4] Mobly upload_test_artifact state conflict: %s', e
+          )
+          raise
+        logging.error(
+            '[AnTS V4 Fallback] Mobly upload_test_artifact failed: %s. Falling'
+            ' back to V3.',
+            e,
+        )
+        metrics.LocalDetectEvent(
+            detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
+            result=1,
+        )
+
+    if not legacy_result_id:
+      legacy_result_id = self._init_legacy_test_result()
+
     try:
       ants_v4_helper.log_shadow_testartifact_update(
           resource_id=name, artifact_dict=metadata
@@ -178,16 +230,10 @@ class AntsTestResultUploader:
     except errors.HttpError as e:
       logging.debug('Failed to upload file %s with error: %s', name, e)
 
-  def upload_test_artifacts(self, log_dir: str):
-    """Upload test artifacts and associate them to the workunit.
-
-    Args:
-        log_dir: The directory of logs to upload.
-    """
-    if not self.enabled:
-      return
-    # Use the legacy API to insert a test result and get a test result
-    # id, as it is required for test artifact upload.
+  def _init_legacy_test_result(self) -> str:
+    """Initialize legacy test result for Mobly V3 Scotty uploads."""
+    if self._legacy_result_id:
+      return self._legacy_result_id
     ants_v4_helper.log_shadow_testresult_insert({'status': 'completePass'})
     res = (
         self._legacy_client.client.testresult()
@@ -201,11 +247,26 @@ class AntsTestResultUploader:
         )
         .execute()
     )
+    self._legacy_result_id = res['id']
+    return self._legacy_result_id
+
+  def upload_test_artifacts(self, log_dir: str):
+    """Upload test artifacts and associate them to the workunit.
+
+    Args:
+        log_dir: The directory of logs to upload.
+    """
+    if not self.enabled:
+      return
+
+    legacy_result_id = None
+    if not rollout_control.write_to_ants_v4.is_enabled():
+      legacy_result_id = self._init_legacy_test_result()
 
     for root, _, file_names in os.walk(log_dir):
       for file_name in file_names:
         self._upload_single_file(
-            os.path.join(root, file_name), log_dir, res['id']
+            os.path.join(root, file_name), log_dir, legacy_result_id
         )
 
   def finalize_invocation(self):

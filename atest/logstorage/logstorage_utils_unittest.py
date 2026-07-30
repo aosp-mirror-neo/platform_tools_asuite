@@ -141,7 +141,12 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
   def test_update_invocation_dual_read_v4(
-      self, mock_build, mock_is_enabled, mock_v4_client_cls, mock_warn, mock_info
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_warn,
+      mock_info,
   ):
     mock_is_enabled.return_value = False
     mock_creds = mock.MagicMock()
@@ -779,7 +784,6 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     client.client.testresult.return_value.bulkinsert.assert_called_once()
 
-
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
       'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
@@ -934,4 +938,3 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
         body={'contentType': 'text/plain'},
     )
     self.assertEqual(res, {'resourceId': 'res-1'})
-

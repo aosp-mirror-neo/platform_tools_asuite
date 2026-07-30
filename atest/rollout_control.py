@@ -329,4 +329,3 @@ ants_v4_source_of_truth = RolloutControlledFeature(
     feature_id=11,
     randomization_type=_RandomizationType.BY_RUN_ID,
 )
-
