@@ -1805,9 +1805,20 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
       tests_exit_code = ExitCode.SUCCESS
       for invocation in invocations:
         tests_exit_code |= invocation.run_all_tests(reporter)
+        if constants.FAIL_FAST in self._extra_args and (
+            tests_exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
+        ):
+          atest_utils.print_and_log_warning(
+              'Fail-fast triggered: Aborting remaining test commands.'
+          )
+          break
 
       atest_execution_info.AtestExecutionInfo.result_reporters.append(reporter)
       test_results.append((tests_exit_code, reporter, test_type))
+      if constants.FAIL_FAST in self._extra_args and (
+          tests_exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
+      ):
+        break
 
     all_tests_exit_code = ExitCode.SUCCESS
     failed_tests = []

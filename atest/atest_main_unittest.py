@@ -207,6 +207,33 @@ class AtestUnittests(unittest.TestCase):
             f'Failed to validate: {args}',
         )
 
+  @mock.patch.object(
+      atest_configs, 'GLOBAL_ARGS', mock.MagicMock(wait_for_debugger=False)
+  )
+  @mock.patch.object(
+      atest_main.result_reporter, 'ResultReporter', autospec=True
+  )
+  def test_test_mapping_execution_plan_fail_fast(self, mock_reporter_cls):
+    """Test _TestMappingExecutionPlan aborts remaining invocations on failure when fail-fast is set."""
+    mock_reporter = mock.MagicMock(failed_tests=['FailedTest'])
+    mock_reporter.print_summary.return_value = ExitCode.TEST_FAILURE
+    mock_reporter_cls.return_value = mock_reporter
+
+    inv1 = mock.MagicMock(
+        test_infos=['test1'],
+        run_all_tests=mock.MagicMock(return_value=ExitCode.TEST_FAILURE),
+    )
+    inv2 = mock.MagicMock(test_infos=['test2'])
+
+    plan = atest_main._TestMappingExecutionPlan(
+        args=atest_configs.GLOBAL_ARGS,
+        extra_args={constants.FAIL_FAST: True},
+        test_infos=[],
+        test_type_to_invocations={'presubmit': [inv1, inv2]},
+    )
+    self.assertEqual(plan.execute(), ExitCode.TEST_FAILURE)
+    inv2.run_all_tests.assert_not_called()
+
   @mock.patch.object(atest_utils, 'are_all_devices_offline', autospec=True)
   @mock.patch.object(atest_utils, 'get_adb_devices', autospec=True)
   @mock.patch.object(metrics_utils, 'send_exit_event', autospec=True)
