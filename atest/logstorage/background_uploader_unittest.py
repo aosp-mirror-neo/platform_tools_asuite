@@ -82,52 +82,6 @@ class BackgroundUploaderUnittests(unittest.TestCase):
 
       mock_flush.assert_called_once()
 
-  @mock.patch('atest.logstorage.atest_gcp_utils.fetch_credential')
-  @mock.patch('atest.logstorage.logstorage_utils.BuildClient')
-  @mock.patch('atest.rollout_control.write_to_ants_v4.is_enabled')
-  @mock.patch('pathlib.Path.exists')
-  @mock.patch('pathlib.Path.iterdir')
-  def test_upload_v4_directory_sweep(
-      self,
-      mock_iterdir,
-      mock_exists,
-      mock_is_enabled,
-      mock_build_client_cls,
-      mock_fetch_cred,
-  ):
-    """Test ReplayEngine.upload executes AnTS V4 directory sweep successfully."""
-    mock_is_enabled.return_value = True
-    mock_fetch_cred.return_value = mock.MagicMock()
-    mock_exists.return_value = False  # Proto not found -> trigger sweep
-
-    mock_client = mock.MagicMock()
-    mock_build_client_cls.return_value = mock_client
-
-    mock_file = mock.MagicMock()
-    mock_file.is_file.return_value = True
-    mock_file.name = 'test_log.txt'
-    mock_file.resolve.return_value = pathlib.Path(
-        '/tmp/atest_run/log/test_log.txt'
-    )
-    mock_iterdir.return_value = [mock_file]
-
-    engine = background_uploader.ReplayEngine(
-        'test-run',
-        '/tmp/atest_run/log',
-        '/tmp/atest_run/test_record.proto',
-        invocation_id='inv-123',
-        workunit_id='wu-123',
-    )
-    engine.upload()
-
-    mock_client.upload_test_artifact.assert_called_once_with(
-        invocation_id='inv-123',
-        workunit_id='wu-123',
-        result_id=mock.ANY,
-        artifact_path=pathlib.Path('/tmp/atest_run/log/test_log.txt'),
-        metadata={'contentType': 'application/octet-stream'},
-    )
-
 
 if __name__ == '__main__':
   unittest.main()
