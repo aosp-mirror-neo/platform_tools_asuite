@@ -342,34 +342,53 @@ class BuildClient:
     # Because invocation revision will be update by TF, we need to fetch
     # latest invocation revision to update status correctly.
     count = 0
-    invocations = None
+    v3_invs = []
     while count < 5:
-      invocations = (
-          self.client.invocation()
-          .list(invocationId=inv.invocation_id, maxResults=10)
-          .execute()
-          .get('invocations', [])
-      )
-      if invocations:
-        break
-      time.sleep(0.5)
-      count = count + 1
-    if invocations:
       try:
-        if hasattr(self, 'creds') and self.creds:
-          v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-          v4_invs = v4_client.list_invocations(
-              inv.invocation_id, max_results=10
-          ).get('invocations', [])
-          ants_v4_helper.compare_invocation_list_responses(
-              inv.invocation_id, invocations, v4_invs
-          )
-      except Exception as list_e:  # pylint: disable=broad-exception-caught
-        logging.warning(
-            '[AnTS Dual Read Error] Failed V4 list_invocations for %s: %s',
-            inv.invocation_id,
-            list_e,
+        v3_invs = (
+            self.client.invocation()
+            .list(invocationId=inv.invocation_id, maxResults=10)
+            .execute()
+            .get('invocations', [])
         )
+        if v3_invs:
+          break
+      except Exception as v3_e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[AnTS Dual Read Error] Failed V3 list_invocations for %s: %s',
+            inv.invocation_id,
+            v3_e,
+        )
+      time.sleep(0.5)
+      count += 1
+
+    v4_invs = []
+    try:
+      if hasattr(self, 'creds') and self.creds:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_invs = (
+            v4_client.list_invocations(
+                inv.invocation_id, max_results=10
+            ).get('invocations', [])
+        )
+    except Exception as v4_e:  # pylint: disable=broad-exception-caught
+      logging.warning(
+          '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
+          inv.invocation_id,
+          v4_e,
+      )
+
+    if v3_invs or v4_invs:
+      ants_v4_helper.compare_invocation_list_responses(
+          inv.invocation_id, v3_invs, v4_invs
+      )
+
+    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_invs:
+      invocations = v4_invs
+    else:
+      invocations = v3_invs
+
+    if invocations:
       latest_revision = invocations[-1].get('revision', '')
       if latest_revision:
         logging.debug(
@@ -435,9 +454,33 @@ class BuildClient:
         invocation_id: A string of invocation id to query.
 
     Returns:
-        The invocation dict object.
+        The invocation record object.
+
+    Raises:
+        RuntimeError: If failed to get invocation.
     """
     v3_res = self.client.invocation().get(resourceId=invocation_id).execute()
+
+    v4_res = None
+    try:
+      if hasattr(self, 'creds') and self.creds:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_res = v4_client.get_invocation(invocation_id)
+    except Exception as v4_e:  # pylint: disable=broad-exception-caught
+      logging.warning(
+          '[AnTS V4 Read Error] Failed V4 get_invocation for %s: %s',
+          invocation_id,
+          v4_e,
+      )
+
+    if v3_res and v4_res:
+      ants_v4_helper.compare_invocation_responses(
+          invocation_id, v3_res, v4_res
+      )
+
+    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_res:
+      return records.InvocationRecord.from_v4_dict(v4_res)
+
     return records.InvocationRecord.from_v3_dict(v3_res)
 
   def insert_work_unit(self, invocation_record):
