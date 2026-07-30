@@ -1374,6 +1374,12 @@ class _AtestMain:
     else:
       tests_exit_code = self._test_execution_plan.execute()
 
+    if tests_exit_code == ExitCode.TEST_FAILURE:
+      if self._args and not self._args.ai_debugging:
+        self._banner_printer.register(
+            'Tip: Run with --ai-debugging to automatically debug test failures.'
+        )
+
     if self._args.experimental_coverage:
       coverage.generate_coverage_report(
           self._results_dir,
