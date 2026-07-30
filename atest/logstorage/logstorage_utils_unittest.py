@@ -141,7 +141,12 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
   def test_update_invocation_dual_read_v4(
-      self, mock_build, mock_is_enabled, mock_v4_client_cls, mock_warn, mock_info
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_warn,
+      mock_info,
   ):
     mock_is_enabled.return_value = False
     mock_creds = mock.MagicMock()
@@ -412,6 +417,34 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     with self.assertRaises(RuntimeError):
       client.insert_work_unit(mock_inv_record)
     client.client.workunit.return_value.insert.assert_not_called()
+
+  @mock.patch('atest.logstorage.converters.to_v4_work_unit_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_insert_work_unit_dict_payload_preserves_fields(
+      self, mock_build, mock_is_enabled, mock_v4_client_cls, mock_to_v4
+  ):
+    mock_is_enabled.return_value = True
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.insert_work_unit.return_value = {
+        'id': 'wu-456',
+        'invocation_id': 'inv-123',
+    }
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    wu_dict = {
+        'invocationId': 'inv-123',
+        'parentId': 'p-1',
+        'description': 'Module: test',
+        'type': 'TF_MODULE',
+    }
+    res = client.insert_work_unit(wu_dict)
+
+    mock_to_v4.assert_called_once_with(wu_dict)
+    self.assertEqual(res.work_unit_id, 'wu-456')
 
   @mock.patch('atest.metrics.metrics.LocalDetectEvent')
   @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
@@ -779,3 +812,59 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     client.client.testresult.return_value.bulkinsert.assert_called_once()
     self.assertEqual(res, {'status': 'V3_OK'})
+
+  @mock.patch('httplib2.Http')
+  @mock.patch(
+      'builtins.open', new_callable=mock.mock_open, read_data=b'content'
+  )
+  @mock.patch('atest.logstorage.converters.to_v4_test_artifact_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_upload_test_artifact_v4_success(
+      self,
+      mock_build,
+      mock_v4_client_cls,
+      mock_to_v4_artifact,
+      mock_file,
+      mock_http_cls,
+  ):
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.get_test_artifact_upload_url.return_value = {
+        'signedUrl': 'http://gcs/upload',
+        'uploadToken': 'tok-123',
+    }
+    mock_v4_client.clone_test_artifact.return_value = {'resourceId': 'res-1'}
+    mock_to_v4_artifact.return_value = {'contentType': 'text/plain'}
+
+    mock_http = mock_http_cls.return_value
+    mock_resp = mock.MagicMock()
+    mock_resp.status = 200
+    mock_http.request.return_value = (mock_resp, b'OK')
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.upload_test_artifact(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        artifact_path='/tmp/log.txt',
+        metadata={'contentType': 'text/plain'},
+    )
+
+    mock_v4_client.get_test_artifact_upload_url.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        result_id=None,
+    )
+    mock_http.request.assert_called_once_with(
+        'http://gcs/upload',
+        method='PUT',
+        body=b'content',
+    )
+    mock_v4_client.clone_test_artifact.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        upload_token='tok-123',
+        body={'contentType': 'text/plain'},
+    )
+    self.assertEqual(res, {'resourceId': 'res-1'})
