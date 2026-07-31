@@ -8,7 +8,6 @@ from typing import Any, Dict
 from atest import atest_enum
 from atest import constants
 from atest import result_reporter
-from atest import rollout_control
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
@@ -168,56 +167,14 @@ class AntsTestResultUploader:
       ants_v4_helper.log_shadow_testartifact_update(
           resource_id=name, artifact_dict=metadata
       )
-      if rollout_control.write_to_ants_v4.is_enabled():
-        try:
-          self._build_client.upload_test_artifact(
-              resource_id=name,
-              invocation_id=invocation_id,
-              work_unit_id=workunit_id,
-              artifact_path=path,
-              metadata=metadata,
-          )
-          logging.info('[AnTS V4] Success uploading test artifact %s.', name)
-          return
-        except Exception as e:  # pylint: disable=broad-exception-caught
-          err_str = str(e).lower()
-          if (
-              'alreadyexists' in err_str
-              or 'status 409' in err_str
-              or 'aborted' in err_str
-          ):
-            logging.error(
-                '[AnTS V4] upload_test_artifact encountered state conflict'
-                ' before failing: %s',
-                e,
-            )
-            raise
-          logging.error(
-              '[AnTS V4 Fallback] upload_test_artifact failed with %s. Falling'
-              ' back to V3.',
-              e,
-          )
-          metrics.LocalDetectEvent(
-              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE_FALLBACK,
-              result=1,
-          )
-          self._build_client.client.testartifact().update(
-              resourceId=name,
-              invocationId=invocation_id,
-              workUnitId=workunit_id,
-              body=metadata,
-              legacyTestResultId=legacy_result_id,
-              media_body=http.MediaFileUpload(path),
-          ).execute(num_retries=FILE_UPLOAD_RETRIES)
-      else:
-        self._build_client.client.testartifact().update(
-            resourceId=name,
-            invocationId=invocation_id,
-            workUnitId=workunit_id,
-            body=metadata,
-            legacyTestResultId=legacy_result_id,
-            media_body=http.MediaFileUpload(path),
-        ).execute(num_retries=FILE_UPLOAD_RETRIES)
+      self._build_client.client.testartifact().update(
+          resourceId=name,
+          invocationId=invocation_id,
+          workUnitId=workunit_id,
+          body=metadata,
+          legacyTestResultId=legacy_result_id,
+          media_body=http.MediaFileUpload(path),
+      ).execute(num_retries=FILE_UPLOAD_RETRIES)
     except errors.HttpError as e:
       logging.debug('Failed to upload file %s with error: %s', name, e)
 

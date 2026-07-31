@@ -46,16 +46,13 @@ class AntsV4Client:
     retryable_statuses = (500, 502, 503, 504)
 
     for attempt in range(1, max_attempts + 1):
-      if attempt == 1:
-        logging.debug('AntsV4Client: %s %s', method, url)
-      else:
-        logging.debug(
-            'AntsV4Client (attempt %d/%d): %s %s',
-            attempt,
-            max_attempts,
-            method,
-            url,
-        )
+      logging.debug(
+          'AntsV4Client (attempt %d/%d): %s %s',
+          attempt,
+          max_attempts,
+          method,
+          url,
+      )
       try:
         response, content = self._http.request(
             url, method=method, body=body_str, headers=headers
