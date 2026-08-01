@@ -451,6 +451,15 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     ):
       self.runner._get_test_files(self.tinfo)
 
+  def test_get_test_files_module_installed_none(self) -> None:
+    """Tests _get_test_files when MODULE_INSTALLED is None in tinfo.data."""
+    self.tinfo.data[constants.MODULE_INSTALLED] = None
+
+    with self.assertRaisesRegex(
+        mobly_test_runner.MoblyTestRunnerError, 'No Mobly test package'
+    ):
+      self.runner._get_test_files(self.tinfo)
+
   @mock.patch('builtins.open', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.os.makedirs', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
