@@ -359,7 +359,7 @@ class MoblyTestRunner(test_runner_base.TestRunnerBase):
     test_apks = []
     misc_data = []
     logging.debug('Getting test resource files for %s', tinfo.test_name)
-    for path in tinfo.data.get(constants.MODULE_INSTALLED):
+    for path in (tinfo.data.get(constants.MODULE_INSTALLED) or []):
       path_str = str(path.expanduser().absolute())
       if not path.is_file():
         raise MoblyTestRunnerError(_ERROR_TEST_FILE_NOT_FOUND % path_str)
