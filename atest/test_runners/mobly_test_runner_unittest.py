@@ -13,6 +13,7 @@
 # limitations under the License.
 
 """Unittests for mobly_test_runner."""
+
 # pylint: disable=protected-access
 # pylint: disable=invalid-name
 
@@ -34,7 +35,6 @@ from atest.mobly.test_result_uploaders import resultdb_test_result_uploader
 from atest.test_finders import test_info
 from atest.test_runners import mobly_test_runner
 from atest.test_runners import test_runner_base
-
 
 TEST_NAME = 'SampleMoblyTest'
 MOBLY_PKG = 'mobly/SampleMoblyTest'
@@ -80,7 +80,8 @@ class AntsTestResultUploaderUnittests(unittest.TestCase):
     for patcher in self.patchers[:-1]:
       patcher.start()
     self.uploader = ants_test_result_uploader.AntsTestResultUploader(
-        {}, user_enabled_upload=True,
+        {},
+        user_enabled_upload=True,
     )
     self.uploader._root_workunit = records.WorkUnitRecord.from_dict(
         {'id': 'WU00001', 'runCount': 0}
@@ -164,6 +165,77 @@ class AntsTestResultUploaderUnittests(unittest.TestCase):
     reporter.test_result_link = None
     self.uploader.add_result_link(reporter)
     self.assertEqual(reporter.test_result_link, ['link:I00001'])
+
+  @mock.patch(
+      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=True
+  )
+  @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
+  def test_upload_test_artifacts_v4_enabled(self, mock_walk, mock_is_enabled):
+    """Tests directly uploading test artifacts via V4 without legacy V3 test result creation."""
+    self.uploader._invocation = {
+        'invocationId': 'I00001',
+        'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
+    }
+    self.uploader._legacy_client = mock.MagicMock()
+    self.uploader.upload_test_artifacts('/log/dir')
+
+    self.uploader._build_client.upload_test_artifact.assert_called_once()
+    self.uploader._legacy_client.client.testresult().insert.assert_not_called()
+
+  @mock.patch(
+      'atest.mobly.test_result_uploaders.ants_test_result_uploader.http.MediaFileUpload'
+  )
+  @mock.patch(
+      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=False
+  )
+  @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
+  def test_upload_test_artifacts_v3_disabled(
+      self, mock_walk, mock_is_enabled, mock_media
+  ):
+    """Tests uploading test artifacts using V3 Scotty when V4 flag is disabled."""
+    self.uploader._invocation = {
+        'invocationId': 'I00001',
+        'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
+    }
+    self.uploader._legacy_client = mock.MagicMock()
+    self.uploader._legacy_client.client.testresult().insert.return_value.execute.return_value = {
+        'id': 'legacy-res-123'
+    }
+
+    self.uploader.upload_test_artifacts('/log/dir')
+
+    self.uploader._build_client.upload_test_artifact.assert_not_called()
+    self.uploader._legacy_client.client.testresult().insert.assert_called_once()
+    self.uploader._build_client.client.testartifact().update.assert_called_once()
+
+  @mock.patch(
+      'atest.mobly.test_result_uploaders.ants_test_result_uploader.http.MediaFileUpload'
+  )
+  @mock.patch(
+      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=True
+  )
+  @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
+  def test_upload_test_artifacts_v4_fallback_to_v3(
+      self, mock_walk, mock_is_enabled, mock_media
+  ):
+    """Tests falling back to V3 Scotty upload when direct V4 test artifact upload fails."""
+    self.uploader._invocation = {
+        'invocationId': 'I00001',
+        'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
+    }
+    self.uploader._build_client.upload_test_artifact.side_effect = Exception(
+        '500 Server Error'
+    )
+    self.uploader._legacy_client = mock.MagicMock()
+    self.uploader._legacy_client.client.testresult().insert.return_value.execute.return_value = {
+        'id': 'fallback-res-123'
+    }
+
+    self.uploader.upload_test_artifacts('/log/dir')
+
+    self.uploader._build_client.upload_test_artifact.assert_called_once()
+    self.uploader._legacy_client.client.testresult().insert.assert_called_once()
+    self.uploader._build_client.client.testartifact().update.assert_called_once()
 
 
 class ResultDBUploaderUnittests(unittest.TestCase):
@@ -287,7 +359,12 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
         ),
         # Ensure consistent testing regardless of execution environment.
         mock.patch.dict(
-            'os.environ', {'GEMINI_CLI': '0', 'INVOKER_INFO_NAME': '', 'ANTIGRAVITY_AGENT': '0'}
+            'os.environ',
+            {
+                'GEMINI_CLI': '0',
+                'INVOKER_INFO_NAME': '',
+                'ANTIGRAVITY_AGENT': '0',
+            },
         ),
     ]
     self.mock_sponge_client_cls = self.patchers[0].start()
@@ -304,7 +381,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
   def tearDown(self) -> None:
     mock.patch.stopall()
 
-  @mock.patch('atest.test_runners.mobly_test_runner.os.readlink', side_effect=lambda x: x)
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.readlink',
+      side_effect=lambda x: x,
+  )
   @mock.patch.object(
       mobly_test_runner.MoblyTestRunner,
       '_get_test_files',
@@ -348,7 +428,11 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       mobly_test_runner.MoblyTestRunner, '_cleanup', autospec=True
   )
   def test_run_tests_with_multiple_modules(
-      self, mock_cleanup, mock_process_results, mock_ants_uploader_cls, *unused_mocks
+      self,
+      mock_cleanup,
+      mock_process_results,
+      mock_ants_uploader_cls,
+      *unused_mocks
   ) -> None:
     """Tests run_tests with multiple test modules."""
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -462,7 +546,8 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
 
   @mock.patch('builtins.open', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.os.makedirs', autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
   )
   def test_generate_mobly_config_no_serials(self, yaml_dump, *_) -> None:
     """Tests _generate_mobly_config with no serials provided."""
@@ -484,7 +569,8 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
 
   @mock.patch('builtins.open', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.os.makedirs', autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
   )
   def test_generate_mobly_config_with_serials(self, yaml_dump, *_) -> None:
     """Tests _generate_mobly_config with serials provided."""
@@ -508,7 +594,8 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
 
   @mock.patch('builtins.open', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.os.makedirs', autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
   )
   def test_generate_mobly_config_with_testparams(self, yaml_dump, *_) -> None:
     """Tests _generate_mobly_config with custom testparams."""
@@ -541,7 +628,8 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
 
   @mock.patch('builtins.open', autospec=True)
   @mock.patch('atest.test_runners.mobly_test_runner.os.makedirs', autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.yaml.safe_dump', autospec=True
   )
   def test_generate_mobly_config_with_test_files(self, yaml_dump, *_) -> None:
     """Tests _generate_mobly_config with test files."""
@@ -581,8 +669,15 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
 
       self.assertEqual(self.runner._get_cvd_serials(), devices[:2])
 
-  @mock.patch('atest.atest_utils.get_adb_devices', return_value=[ADB_DEVICE], autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.subprocess.check_call', autospec=True)
+  @mock.patch(
+      'atest.atest_utils.get_adb_devices',
+      return_value=[ADB_DEVICE],
+      autospec=True,
+  )
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.subprocess.check_call',
+      autospec=True,
+  )
   def test_install_apks_no_serials(self, check_call, _) -> None:
     """Tests _install_apks with no serials provided."""
     self.runner._install_apks([APK_1], None)
@@ -592,8 +687,15 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
         [call.args[0] for call in check_call.call_args_list], expected_cmds
     )
 
-  @mock.patch('atest.atest_utils.get_adb_devices', return_value=[ADB_DEVICE], autospec=True)
-  @mock.patch('atest.test_runners.mobly_test_runner.subprocess.check_call', autospec=True)
+  @mock.patch(
+      'atest.atest_utils.get_adb_devices',
+      return_value=[ADB_DEVICE],
+      autospec=True,
+  )
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.subprocess.check_call',
+      autospec=True,
+  )
   def test_install_apks_with_serials(self, check_call, _) -> None:
     """Tests _install_apks with serials provided."""
     self.runner._install_apks([APK_1], [SERIAL_1, SERIAL_2])
@@ -653,7 +755,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       return_value=(),
       autospec=True,
   )
-  @mock.patch('atest.test_runners.mobly_test_runner.os.readlink', side_effect=lambda x: x)
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.readlink',
+      side_effect=lambda x: x,
+  )
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',
       autospec=True,
@@ -663,7 +768,11 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       autospec=True,
   )
   def test_run_and_handle_results_with_iterations(
-      self, mock_ants_uploader_cls, mock_resultdb_uploader_cls, _readlink, _process_results
+      self,
+      mock_ants_uploader_cls,
+      mock_resultdb_uploader_cls,
+      _readlink,
+      _process_results,
   ) -> None:
     """Tests _run_and_handle_results with multiple iterations."""
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -694,7 +803,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       return_value=(),
       autospec=True,
   )
-  @mock.patch('atest.test_runners.mobly_test_runner.os.readlink', side_effect=lambda x: x)
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.readlink',
+      side_effect=lambda x: x,
+  )
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',
       autospec=True,
@@ -704,7 +816,11 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       autospec=True,
   )
   def test_run_and_handle_results_with_rerun_until_failure(
-      self, mock_ants_uploader_cls, mock_resultdb_uploader_cls, _readlink, _process_results
+      self,
+      mock_ants_uploader_cls,
+      mock_resultdb_uploader_cls,
+      _readlink,
+      _process_results,
   ) -> None:
     """Tests _run_and_handle_results with rerun_until_failure."""
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -735,7 +851,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       return_value=(),
       autospec=True,
   )
-  @mock.patch('atest.test_runners.mobly_test_runner.os.readlink', side_effect=lambda x: x)
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.readlink',
+      side_effect=lambda x: x,
+  )
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',
       autospec=True,
@@ -745,7 +864,11 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       autospec=True,
   )
   def test_run_and_handle_results_with_retry_any_failure(
-      self, mock_ants_uploader_cls, mock_resultdb_uploader_cls, _readlink, _process_results
+      self,
+      mock_ants_uploader_cls,
+      mock_resultdb_uploader_cls,
+      _readlink,
+      _process_results,
   ) -> None:
     """Tests _run_and_handle_results with retry_any_failure."""
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -773,9 +896,7 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
   @mock.patch(
       'atest.test_runners.mobly_test_runner.resultdb_test_result_uploader'
   )
-  @mock.patch(
-      'atest.test_runners.mobly_test_runner.ants_test_result_uploader'
-  )
+  @mock.patch('atest.test_runners.mobly_test_runner.ants_test_result_uploader')
   @mock.patch('atest.test_runners.mobly_test_runner.logstorage_utils')
   def test_run_tests_uploader_creation_with_ants_invocation(
       self,
@@ -800,9 +921,7 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
   @mock.patch(
       'atest.test_runners.mobly_test_runner.resultdb_test_result_uploader'
   )
-  @mock.patch(
-      'atest.test_runners.mobly_test_runner.ants_test_result_uploader'
-  )
+  @mock.patch('atest.test_runners.mobly_test_runner.ants_test_result_uploader')
   @mock.patch('atest.test_runners.mobly_test_runner.logstorage_utils')
   def test_run_tests_uploader_creation_without_ants_invocation(
       self,
@@ -812,6 +931,7 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       mock_uuid,
   ):
     """Tests that ResultDBUploader uses a UUID if ANTS invocation is not
+
     available.
     """
     mock_logstorage.update_upload_preference.return_value = True
@@ -842,7 +962,13 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     self.runner._sponge_client = self.mock_sponge_client_cls.return_value
     self.runner._sponge_client.enabled = True
     test_results = self.runner._process_test_results_from_summary(
-        MOBLY_LOGS_DIR, MOBLY_SUMMARY_FILE, self.tinfo, 0, 1, ants_uploader, resultdb_uploader
+        MOBLY_LOGS_DIR,
+        MOBLY_SUMMARY_FILE,
+        self.tinfo,
+        0,
+        1,
+        ants_uploader,
+        resultdb_uploader,
     )
 
     result = test_results[0]
@@ -852,7 +978,13 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     self.assertEqual(result.test_name, 'SampleTest.test_should_pass')
 
     test_results = self.runner._process_test_results_from_summary(
-        MOBLY_LOGS_DIR, MOBLY_SUMMARY_FILE, self.tinfo, 2, 3, ants_uploader, resultdb_uploader
+        MOBLY_LOGS_DIR,
+        MOBLY_SUMMARY_FILE,
+        self.tinfo,
+        2,
+        3,
+        ants_uploader,
+        resultdb_uploader,
     )
 
     result = test_results[0]
@@ -879,7 +1011,13 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     self.runner._sponge_client = self.mock_sponge_client_cls.return_value
     self.runner._sponge_client.enabled = True
     test_results = self.runner._process_test_results_from_summary(
-        MOBLY_LOGS_DIR, MOBLY_SUMMARY_FILE, self.tinfo, 0, 1, ants_uploader, resultdb_uploader
+        MOBLY_LOGS_DIR,
+        MOBLY_SUMMARY_FILE,
+        self.tinfo,
+        0,
+        1,
+        ants_uploader,
+        resultdb_uploader,
     )
 
     # passed case
@@ -912,7 +1050,13 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     self.runner._sponge_client = self.mock_sponge_client_cls.return_value
     self.runner._sponge_client.enabled = True
     test_results = self.runner._process_test_results_from_summary(
-        MOBLY_LOGS_DIR, MOBLY_SUMMARY_FILE, self.tinfo, 0, 1, ants_uploader, resultdb_uploader
+        MOBLY_LOGS_DIR,
+        MOBLY_SUMMARY_FILE,
+        self.tinfo,
+        0,
+        1,
+        ants_uploader,
+        resultdb_uploader,
     )
 
     self.assertEqual(test_results[0].test_count, 1)
@@ -972,7 +1116,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
         expected_results,
     )
 
-  @mock.patch('atest.test_runners.mobly_test_runner.os.path.relpath', side_effect=lambda x, _: os.path.basename(x))
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.path.relpath',
+      side_effect=lambda x, _: os.path.basename(x),
+  )
   @mock.patch('atest.test_runners.mobly_test_runner.os.walk')
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',
@@ -986,6 +1133,7 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       self, mock_ants_uploader_cls, mock_resultdb_uploader_cls, mock_os_walk, _
   ):
     """Tests that _process_test_results_from_summary creates correct result for
+
     ResultDB.
     """
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -1043,7 +1191,10 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
     )
 
   @mock.patch('atest.test_runners.mobly_test_runner.uuid.uuid4')
-  @mock.patch('atest.test_runners.mobly_test_runner.os.path.relpath', side_effect=lambda x, _: os.path.basename(x))
+  @mock.patch(
+      'atest.test_runners.mobly_test_runner.os.path.relpath',
+      side_effect=lambda x, _: os.path.basename(x),
+  )
   @mock.patch('atest.test_runners.mobly_test_runner.os.walk')
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',
@@ -1054,9 +1205,15 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       autospec=True,
   )
   def test_process_test_results_from_summary_resultdb_no_ants_workunit(
-      self, mock_ants_uploader_cls, mock_resultdb_uploader_cls, mock_os_walk, _, mock_uuid
+      self,
+      mock_ants_uploader_cls,
+      mock_resultdb_uploader_cls,
+      mock_os_walk,
+      _,
+      mock_uuid,
   ):
     """Tests that _process_test_results_from_summary creates correct result for
+
     ResultDB when ANTS workunit is not available.
     """
     mock_ants_uploader = mock_ants_uploader_cls.return_value
@@ -1102,7 +1259,8 @@ class MoblyTestRunnerUnittests(unittest.TestCase):
       autospec=True,
   )
   @mock.patch(
-      'atest.test_runners.mobly_test_runner.os.readlink', side_effect=lambda x: x
+      'atest.test_runners.mobly_test_runner.os.readlink',
+      side_effect=lambda x: x,
   )
   @mock.patch(
       'atest.mobly.test_result_uploaders.resultdb_test_result_uploader.ResultDBUploader',

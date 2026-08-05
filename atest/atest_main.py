@@ -1045,9 +1045,16 @@ class _AtestMain:
             detect_type=DetectType.MODULE_INFO_AUTO_REBUILD_TRIGGER_STAT,
             result=ModuleInfoAutoRebuildTriggerStat.INITIAL_TEST_NOT_FOUND_AUTO_REBUILT_TRIGGERED,
         )
-        self._test_infos, translate_time_retry = self._get_test_infos(
-            indexing_thread, force_build=True
-        )
+        prev_build_output = self._args.build_output
+        self._args.build_output = atest_utils.BuildOutputMode.LOGGED
+        self._update_build_env()
+        try:
+          self._test_infos, translate_time_retry = self._get_test_infos(
+              indexing_thread, force_build=True
+          )
+        finally:
+          self._args.build_output = prev_build_output
+          self._update_build_env()
         translate_duration += translate_time_retry
 
         if self._test_infos:

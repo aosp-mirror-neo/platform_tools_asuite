@@ -21,11 +21,14 @@ import os
 import pathlib
 import subprocess
 import sys
+from atest import atest_enum
 from atest import constants
+from atest import rollout_control
 from atest.logstorage import ants_v4_client
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
 from atest.logstorage import logstorage_utils
+from atest.metrics import metrics
 from atest.tf_proto import invocation_context_pb2
 
 # Import Tradefed Proto modules
@@ -139,18 +142,6 @@ class ReplayEngine:
           shadow_e,
       )
 
-    # Create a dummy legacy test result for log uploads (required by API)
-    self._legacy_test_result_id = (
-        self._client_legacy.client.testresult()
-        .insert(
-            buildId=self._invocation_data.build_id,
-            target=self._invocation_data.build_target,
-            attemptId='latest',
-            body={'status': 'completePass'},
-        )
-        .execute()['id']
-    )
-
   def _complete_invocation(self):
     """Finalize the invocation in AnTS."""
     if not self._client:
@@ -165,7 +156,10 @@ class ReplayEngine:
 
       self._client.update_invocation(self._invocation_data)
 
-      link = constants.RESULT_LINK % self._invocation_id
+      if constants.RESULT_LINK and '%s' in constants.RESULT_LINK:
+        link = constants.RESULT_LINK % self._invocation_id
+      else:
+        link = f'http://ab/{self._invocation_id}'
       logging.info('Invocation completed. Link: %s', link)
     except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to complete invocation: %s', e)
@@ -423,6 +417,55 @@ class ReplayEngine:
         timestamp = int(os.path.getmtime(log_path))
         resource_id = f'{log_path.stem}_{timestamp}{log_path.suffix}'
 
+      if rollout_control.write_to_ants_v4.is_enabled():
+        try:
+          self._client.upload_test_artifact(
+              resource_id=resource_id,
+              invocation_id=self._invocation_id,
+              work_unit_id=workunit_id or self._workunit_id,
+              artifact_path=log_path,
+              metadata=metadata,
+          )
+          self._uploaded_artifacts[log_name] = resource_id
+          self._uploaded_physical_paths.add(log_path.resolve())
+          metrics.LocalDetectEvent(
+              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
+              result=2,
+          )
+          return resource_id
+        except Exception as e:  # pylint: disable=broad-exception-caught
+          err_str = str(e).lower()
+          if (
+              'alreadyexists' in err_str
+              or 'status 409' in err_str
+              or 'aborted' in err_str
+          ):
+            logging.error(
+                '[AnTS V4] ReplayEngine upload_log state conflict: %s', e
+            )
+            raise
+          logging.error(
+              '[AnTS V4 Fallback] ReplayEngine upload_log failed: %s. Falling'
+              ' back to V3.',
+              e,
+          )
+          metrics.LocalDetectEvent(
+              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
+              result=1,
+          )
+
+      if not self._legacy_test_result_id:
+        self._legacy_test_result_id = (
+            self._client_legacy.client.testresult()
+            .insert(
+                buildId=self._invocation_data.build_id,
+                target=self._invocation_data.build_target,
+                attemptId='latest',
+                body={'status': 'completePass'},
+            )
+            .execute()['id']
+        )
+
       # The v3 API uses update for both initial upload and association updates
       ants_v4_helper.log_shadow_testartifact_update(
           resource_id=resource_id, artifact_dict=metadata
@@ -513,41 +556,45 @@ def start(results_dir, run_id, extra_args):
   os.dup2(devnull_err, sys.__stderr__.fileno())
 
   try:
-    with resources.as_file(
-        resources.files('atest').joinpath('atest_background_uploader')
-    ) as uploader_path:
-      os.chmod(uploader_path, 0o755)
+    try:
+      with resources.as_file(
+          resources.files('atest').joinpath('atest_background_uploader')
+      ) as uploader_path:
+        os.chmod(uploader_path, 0o755)
+        uploader_cmd = [uploader_path.as_posix()]
+    except Exception:
+      uploader_cmd = [sys.executable, __file__]
 
-      cmd = [
-          uploader_path.as_posix(),
-          '--proto-path',
-          str(proto_path),
-          '--logs-dir',
-          str(logs_dir),
-          '--atest-run-id',
-          str(run_id),
-      ]
+    cmd = uploader_cmd + [
+        '--proto-path',
+        str(proto_path),
+        '--logs-dir',
+        str(logs_dir),
+        '--atest-run-id',
+        str(run_id),
+    ]
 
-      if extra_args.get(constants.INVOCATION_ID):
-        cmd.extend(['--invocation-id', extra_args[constants.INVOCATION_ID]])
-      if extra_args.get(constants.WORKUNIT_ID):
-        cmd.extend(['--workunit-id', extra_args[constants.WORKUNIT_ID]])
-      if extra_args.get(constants.LOCAL_BUILD_ID):
-        cmd.extend(['--local-build-id', extra_args[constants.LOCAL_BUILD_ID]])
-      if extra_args.get(constants.BUILD_TARGET):
-        cmd.extend(['--build-target', extra_args[constants.BUILD_TARGET]])
+    if extra_args.get(constants.INVOCATION_ID):
+      cmd.extend(['--invocation-id', extra_args[constants.INVOCATION_ID]])
+    if extra_args.get(constants.WORKUNIT_ID):
+      cmd.extend(['--workunit-id', extra_args[constants.WORKUNIT_ID]])
+    if extra_args.get(constants.LOCAL_BUILD_ID):
+      cmd.extend(['--local-build-id', extra_args[constants.LOCAL_BUILD_ID]])
+    if extra_args.get(constants.BUILD_TARGET):
+      cmd.extend(['--build-target', extra_args[constants.BUILD_TARGET]])
 
-      # Start uploader. Use run() instead of Popen() because we are in a
-      # double-forked process that can block, and we need the
-      # resources.as_file context manager to stay alive until the
-      # uploader finishes.
-      subprocess.run(
-          cmd,
-          stdout=devnull_out,
-          stderr=devnull_err,
-          stdin=devnull_in,
-          check=False,
-      )
+    # Start uploader. Use run() instead of Popen() because we are in a
+    # double-forked process that can block, and we need the
+    # resources.as_file context manager to stay alive until the
+    # uploader finishes.
+    subprocess.run(
+        cmd,
+        stdout=devnull_out,
+        stderr=devnull_err,
+        stdin=devnull_in,
+        env=os.environ.copy(),
+        check=False,
+    )
   except Exception as e:  # pylint: disable=broad-exception-caught
     # We don't have a terminal here, but we can try to log it.
     logging.error('Failed to start background uploader: %s', e)

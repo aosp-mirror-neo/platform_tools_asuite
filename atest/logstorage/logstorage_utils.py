@@ -342,34 +342,51 @@ class BuildClient:
     # Because invocation revision will be update by TF, we need to fetch
     # latest invocation revision to update status correctly.
     count = 0
-    invocations = None
+    v3_invs = []
     while count < 5:
-      invocations = (
-          self.client.invocation()
-          .list(invocationId=inv.invocation_id, maxResults=10)
-          .execute()
-          .get('invocations', [])
-      )
-      if invocations:
-        break
-      time.sleep(0.5)
-      count = count + 1
-    if invocations:
       try:
-        if hasattr(self, 'creds') and self.creds:
-          v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-          v4_invs = v4_client.list_invocations(
-              inv.invocation_id, max_results=10
-          ).get('invocations', [])
-          ants_v4_helper.compare_invocation_list_responses(
-              inv.invocation_id, invocations, v4_invs
-          )
-      except Exception as list_e:  # pylint: disable=broad-exception-caught
-        logging.warning(
-            '[AnTS Dual Read Error] Failed V4 list_invocations for %s: %s',
-            inv.invocation_id,
-            list_e,
+        v3_invs = (
+            self.client.invocation()
+            .list(invocationId=inv.invocation_id, maxResults=10)
+            .execute()
+            .get('invocations', [])
         )
+        if v3_invs:
+          break
+      except Exception as v3_e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[AnTS Dual Read Error] Failed V3 list_invocations for %s: %s',
+            inv.invocation_id,
+            v3_e,
+        )
+      time.sleep(0.5)
+      count += 1
+
+    v4_invs = []
+    try:
+      if hasattr(self, 'creds') and self.creds:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_invs = v4_client.list_invocations(
+            inv.invocation_id, max_results=10
+        ).get('invocations', [])
+    except Exception as v4_e:  # pylint: disable=broad-exception-caught
+      logging.warning(
+          '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
+          inv.invocation_id,
+          v4_e,
+      )
+
+    if v3_invs or v4_invs:
+      ants_v4_helper.compare_invocation_list_responses(
+          inv.invocation_id, v3_invs, v4_invs
+      )
+
+    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_invs:
+      invocations = v4_invs
+    else:
+      invocations = v3_invs
+
+    if invocations:
       latest_revision = invocations[-1].get('revision', '')
       if latest_revision:
         logging.debug(
@@ -435,9 +452,31 @@ class BuildClient:
         invocation_id: A string of invocation id to query.
 
     Returns:
-        The invocation dict object.
+        The invocation record object.
+
+    Raises:
+        RuntimeError: If failed to get invocation.
     """
     v3_res = self.client.invocation().get(resourceId=invocation_id).execute()
+
+    v4_res = None
+    try:
+      if hasattr(self, 'creds') and self.creds:
+        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_res = v4_client.get_invocation(invocation_id)
+    except Exception as v4_e:  # pylint: disable=broad-exception-caught
+      logging.warning(
+          '[AnTS V4 Read Error] Failed V4 get_invocation for %s: %s',
+          invocation_id,
+          v4_e,
+      )
+
+    if v3_res and v4_res:
+      ants_v4_helper.compare_invocation_responses(invocation_id, v3_res, v4_res)
+
+    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_res:
+      return records.InvocationRecord.from_v4_dict(v4_res)
+
     return records.InvocationRecord.from_v3_dict(v3_res)
 
   def insert_work_unit(self, invocation_record):
@@ -717,3 +756,97 @@ class BuildClient:
         the log association object.
     """
     return self.client.logassociation().insert(body=body).execute()
+
+  def upload_test_artifact(
+      self,
+      resource_id: str,
+      invocation_id: str,
+      work_unit_id: str | None = None,
+      result_id: str | None = None,
+      artifact_path: Any = None,
+      metadata: dict[str, str] | None = None,
+  ):
+    """Upload a test artifact using AnTS V4 GCS signed URL flow.
+
+    Args:
+        resource_id: The target artifact resource ID.
+        invocation_id: The invocation ID.
+        work_unit_id: Optional work unit ID.
+        result_id: Optional result ID.
+        artifact_path: Path to the artifact file.
+        metadata: Optional artifact metadata dictionary.
+
+    Returns:
+        The response from AnTS V4 clone_test_artifact.
+
+    Raises:
+        RuntimeError: When the upload to signed URL fails.
+    """
+    v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+    upload_url_resp = v4_client.get_test_artifact_upload_url(
+        resource_id=resource_id,
+        invocation_id=invocation_id,
+        work_unit_id=work_unit_id,
+        result_id=result_id,
+    )
+    signed_url = upload_url_resp.get('signedUrl')
+    upload_token = upload_url_resp.get('uploadToken')
+
+    if artifact_path:
+      file_path = str(artifact_path)
+      with open(file_path, 'rb') as f:
+        file_data = f.read()
+
+      headers = {'Content-Type': 'application/octet-stream'}
+      if metadata and 'contentType' in metadata:
+        headers['Content-Type'] = metadata['contentType']
+
+      http_client = httplib2.Http()
+      max_attempts = 5
+      backoff = 1.0
+      max_backoff = 32.0
+      backoff_multiplier = 2.0
+      retryable_statuses = (500, 502, 503, 504)
+
+      for attempt in range(1, max_attempts + 1):
+        try:
+          resp, content = http_client.request(
+              signed_url, method='PUT', body=file_data, headers=headers
+          )
+          if resp.status in (200, 201, 204):
+            break
+          if resp.status in retryable_statuses and attempt < max_attempts:
+            logging.warning(
+                'Upload to signed URL %s failed with retryable status %s.'
+                ' Retrying in %.1fs...',
+                signed_url,
+                resp.status,
+                backoff,
+            )
+            time.sleep(backoff)
+            backoff = min(backoff * backoff_multiplier, max_backoff)
+            continue
+          raise RuntimeError(
+              f'Upload to signed URL {signed_url} failed with status'
+              f" {resp.status}: {content.decode('utf-8') if content else ''}"
+          )
+        except (httplib2.HttpLib2Error, IOError) as e:
+          if attempt == max_attempts:
+            raise
+          logging.warning(
+              'Upload to signed URL %s failed with exception %s. Retrying in'
+              ' %.1fs...',
+              signed_url,
+              e,
+              backoff,
+          )
+          time.sleep(backoff)
+          backoff = min(backoff * backoff_multiplier, max_backoff)
+
+    clone_body = converters.to_v4_test_artifact_dict(metadata or {})
+    return v4_client.clone_test_artifact(
+        resource_id=resource_id,
+        invocation_id=invocation_id,
+        upload_token=upload_token,
+        body=clone_body,
+    )

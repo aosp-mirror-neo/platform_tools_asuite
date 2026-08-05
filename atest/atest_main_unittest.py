@@ -1146,6 +1146,59 @@ class AtestMainUnitTests(unittest.TestCase):
         any_order=False,
     )
 
+  @mock.patch.object(
+      rollout_control.auto_rebuild_module_info,
+      'is_enabled',
+      return_value=True,
+      autospec=True,
+  )
+  @mock.patch.object(atest_main._AtestMain, '_get_test_infos')
+  @mock.patch.object(atest_main._AtestMain, '_start_indexing_if_required')
+  @mock.patch.object(
+      atest_main._AtestMain, '_inject_default_arguments_based_on_test_infos'
+  )
+  @mock.patch.object(atest_main, 'get_device_count_config', return_value=0)
+  @mock.patch.object(atest_main._TestExecutionPlan, 'create')
+  def test_load_test_info_auto_rebuild_forces_logged_build_output(
+      self,
+      _mock_create,
+      _mock_device,
+      _mock_inject,
+      _mock_indexing,
+      _mock_get_test_infos,
+      _mock_is_enabled,
+  ):
+    """Tests that auto rebuild retry forces LOGGED build output and restores original."""
+    pseudo_atest_main = atest_main._AtestMain(argv=[])
+    pseudo_atest_main._args = atest_main._parse_args(argv=[])
+    pseudo_atest_main._args.build_output = atest_utils.BuildOutputMode.STREAMED
+    pseudo_atest_main._module_info_rebuild_required = False
+    pseudo_atest_main._results_dir = ''
+    pseudo_atest_main._mod_info = None
+
+    captured_build_output_during_retry = []
+
+    def side_effect_get_test_infos(indexing_thread, force_build=False):
+      if force_build:
+        captured_build_output_during_retry.append(
+            pseudo_atest_main._args.build_output
+        )
+        return (['fake_test_info'], 0)
+      return ([], 0)
+
+    _mock_get_test_infos.side_effect = side_effect_get_test_infos
+
+    pseudo_atest_main._load_test_info_and_execution_plan()
+
+    self.assertEqual(
+        captured_build_output_during_retry,
+        [atest_utils.BuildOutputMode.LOGGED],
+    )
+    self.assertEqual(
+        pseudo_atest_main._args.build_output,
+        atest_utils.BuildOutputMode.STREAMED,
+    )
+
   @mock.patch('os.kill')
   @mock.patch('os.getppid', return_value=1234)
   @mock.patch('atest.early_device_check.perform_early_device_check')
