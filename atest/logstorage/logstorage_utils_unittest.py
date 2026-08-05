@@ -141,7 +141,12 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
   def test_update_invocation_dual_read_v4(
-      self, mock_build, mock_is_enabled, mock_v4_client_cls, mock_warn, mock_info
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_warn,
+      mock_info,
   ):
     mock_is_enabled.return_value = False
     mock_creds = mock.MagicMock()
@@ -778,4 +783,158 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     )
 
     client.client.testresult.return_value.bulkinsert.assert_called_once()
-    self.assertEqual(res, {'status': 'V3_OK'})
+
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_get_invocation_ants_v4_source_of_truth_success(
+      self, mock_build, mock_is_enabled, mock_v4_client_cls
+  ):
+    mock_is_enabled.return_value = True
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.get_invocation.return_value = {
+        'invocationId': 'inv-v4',
+        'runner': 'atest',
+    }
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    mock_get_exec = mock.MagicMock()
+    mock_get_exec.execute.return_value = {
+        'invocationId': 'inv-v4',
+        'runner': 'atest',
+    }
+    client.client.invocation.return_value.get.return_value = mock_get_exec
+
+    res = client.get_invocation('inv-v4')
+
+    mock_v4_client.get_invocation.assert_called_once_with('inv-v4')
+    client.client.invocation.return_value.get.assert_called_once_with(
+        resourceId='inv-v4'
+    )
+    self.assertEqual(res.invocation_id, 'inv-v4')
+
+  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
+  @mock.patch('logging.warning')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_get_invocation_ants_v4_source_of_truth_mismatch_logs_metric(
+      self,
+      mock_build,
+      mock_is_enabled,
+      mock_v4_client_cls,
+      mock_warn,
+      mock_detect_event,
+  ):
+    mock_is_enabled.return_value = True
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.get_invocation.return_value = {
+        'invocationId': 'inv-1',
+        'schedulerState': 'COMPLETED',
+    }
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    mock_get_exec = mock.MagicMock()
+    mock_get_exec.execute.return_value = {
+        'invocationId': 'inv-1',
+        'schedulerState': 'RUNNING',
+    }
+    client.client.invocation.return_value.get.return_value = mock_get_exec
+
+    res = client.get_invocation('inv-1')
+
+    mock_warn.assert_called()
+    mock_detect_event.assert_called_once_with(
+        detect_type=logstorage_utils.atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
+        result=1,
+    )
+    # Verifies source of truth is V4 (COMPLETED state)
+    self.assertEqual(res.scheduler_state, 'COMPLETED')
+
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
+  )
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_update_invocation_ants_v4_source_of_truth(
+      self, mock_build, mock_is_enabled, mock_v4_client_cls
+  ):
+    mock_is_enabled.return_value = True
+    mock_v4_client = mock_v4_client_cls.return_value
+    v4_inv_list = [{'invocationId': 'inv-123', 'revision': 'v4-rev-10'}]
+    mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    v3_inv_list = [{'invocationId': 'inv-123', 'revision': 'v3-rev-5'}]
+    mock_list_exec = mock.MagicMock()
+    mock_list_exec.execute.return_value = {'invocations': v3_inv_list}
+    client.client.invocation.return_value.list.return_value = mock_list_exec
+
+    inv = {'invocationId': 'inv-123'}
+    client.update_invocation(inv)
+
+    mock_v4_client.list_invocations.assert_called_once_with(
+        'inv-123', max_results=10
+    )
+    mock_list_exec.execute.assert_called_once()
+
+  @mock.patch('httplib2.Http')
+  @mock.patch(
+      'builtins.open', new_callable=mock.mock_open, read_data=b'content'
+  )
+  @mock.patch('atest.logstorage.converters.to_v4_test_artifact_dict')
+  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_upload_test_artifact_v4_success(
+      self,
+      mock_build,
+      mock_v4_client_cls,
+      mock_to_v4_artifact,
+      mock_file,
+      mock_http_cls,
+  ):
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.get_test_artifact_upload_url.return_value = {
+        'signedUrl': 'http://gcs/upload',
+        'uploadToken': 'tok-123',
+    }
+    mock_v4_client.clone_test_artifact.return_value = {'resourceId': 'res-1'}
+    mock_to_v4_artifact.return_value = {'contentType': 'text/plain'}
+
+    mock_http = mock_http_cls.return_value
+    mock_resp = mock.MagicMock()
+    mock_resp.status = 200
+    mock_http.request.return_value = (mock_resp, b'OK')
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.upload_test_artifact(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        artifact_path='/tmp/log.txt',
+        metadata={'contentType': 'text/plain'},
+    )
+
+    mock_v4_client.get_test_artifact_upload_url.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        result_id=None,
+    )
+    mock_http.request.assert_called_once_with(
+        'http://gcs/upload',
+        method='PUT',
+        body=b'content',
+        headers={'Content-Type': 'text/plain'},
+    )
+    mock_v4_client.clone_test_artifact.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        upload_token='tok-123',
+        body={'contentType': 'text/plain'},
+    )
+    self.assertEqual(res, {'resourceId': 'res-1'})

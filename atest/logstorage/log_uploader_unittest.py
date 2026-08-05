@@ -399,5 +399,67 @@ class LogUploaderTest(fake_filesystem_unittest.TestCase):
       })
 
 
+class SimpleUploadingClientTest(unittest.TestCase):
+
+  @patch('atest.logstorage.logstorage_utils.build')
+  @patch('atest.logstorage.logstorage_utils.do_upload_flow')
+  @patch('atest.logstorage.logstorage_utils.BuildClient')
+  @patch('atest.rollout_control.write_to_ants_v4.is_enabled')
+  def test_initialize_invocation_v4_skips_dummy_test_result(
+      self,
+      mock_is_enabled,
+      mock_build_client,
+      mock_upload_flow,
+      mock_discovery_build,
+  ):
+    mock_is_enabled.return_value = True
+
+    def side_effect(config, *args, **kwargs):
+      config[constants.INVOCATION_ID] = 'inv-123'
+      config[constants.WORKUNIT_ID] = 'wu-123'
+      return (unittest.mock.MagicMock(), {'primaryBuild': {}})
+
+    mock_upload_flow.side_effect = side_effect
+
+    client = log_uploader._SimpleUploadingClient('run-1')
+    client.initialize_invocation()
+
+    self.assertIsNone(client._legacy_test_result_id)
+    self.assertIsNone(client._client_legacy)
+
+  @patch('atest.logstorage.logstorage_utils.do_upload_flow')
+  @patch('atest.logstorage.logstorage_utils.BuildClient')
+  @patch('atest.rollout_control.write_to_ants_v4.is_enabled')
+  def test_upload_artifact_v4_success(
+      self, mock_is_enabled, mock_build_client, mock_upload_flow
+  ):
+    mock_is_enabled.return_value = True
+    mock_upload_flow.return_value = (
+        unittest.mock.MagicMock(),
+        {'primaryBuild': {}},
+    )
+
+    client = log_uploader._SimpleUploadingClient('run-1')
+    client._client = unittest.mock.MagicMock()
+    client._invocation_id = 'inv-123'
+    client._workunit_id = 'wu-123'
+
+    client.upload_artifact(
+        'res-1', {'name': 'log.txt'}, pathlib.Path('/tmp/log.txt'), 3
+    )
+
+    client._client.upload_test_artifact.assert_called_once_with(
+        resource_id='res-1',
+        invocation_id='inv-123',
+        work_unit_id='wu-123',
+        artifact_path=pathlib.Path('/tmp/log.txt'),
+        metadata={
+            'name': 'log.txt',
+            'invocationId': 'inv-123',
+            'workUnitId': 'wu-123',
+        },
+    )
+
+
 if __name__ == '__main__':
   unittest.main()
