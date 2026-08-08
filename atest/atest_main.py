@@ -70,6 +70,7 @@ from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
 from atest.atest_execution_info import create_symlink_to_result
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
+from atest.logstorage import background_upload_daemon
 from atest.metrics import metrics
 from atest.metrics import metrics_base
 from atest.metrics import metrics_utils
@@ -688,6 +689,7 @@ class _AtestMain:
     self._early_check_queue: multiprocessing.Queue = None
     self._early_check_proc: multiprocessing.Process = None
     self._early_check_error: int | None = None
+    self._background_upload_daemon_port: int | None = None
 
   def run(self):
     self._results_dir = make_test_run_dir()
@@ -725,6 +727,10 @@ class _AtestMain:
     self._args = _parse_args(final_args)
     atest_configs.GLOBAL_ARGS = self._args
     _configure_logging(self._results_dir)
+
+    self._background_upload_daemon_port = background_upload_daemon.spawn_daemon(
+        metrics.get_run_id(), self._results_dir
+    )
 
     logging.debug(
         'Start of atest run. sys.argv: %s, final_args: %s',
