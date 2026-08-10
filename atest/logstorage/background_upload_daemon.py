@@ -36,6 +36,7 @@ from typing import Any
 import uuid
 
 from atest import constants
+from atest.logstorage import atest_gcp_utils
 from atest.logstorage import converters
 from atest.logstorage import logstorage_utils
 
@@ -348,9 +349,28 @@ class MetadataWorker(threading.Thread):
       )
       return
 
+    def _refresh_sso_credentials():
+      logging.info('MetadataWorker requesting refreshed SSO credentials...')
+      try:
+        new_creds = atest_gcp_utils.fetch_credential()
+        if new_creds:
+          self.uploader_daemon.auth_thread.creds = new_creds
+          if self.client:
+            self.client.creds = new_creds
+            if (
+                getattr(self.client, '_ants_v4_client', None)
+                and self.client._ants_v4_client  # pylint: disable=protected-access
+            ):
+              self.client._ants_v4_client._creds = new_creds  # pylint: disable=protected-access
+          return new_creds
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('Failed to re-authenticate SSO credentials: %s', e)
+      return None
+
     # Keep wait simple and safe
     self.client = logstorage_utils.BuildClient(
-        creds=self.uploader_daemon.auth_thread.creds
+        creds=self.uploader_daemon.auth_thread.creds,
+        credential_refresh_fn=_refresh_sso_credentials,
     )
     invocation_id = self.uploader_daemon.auth_thread.invocation_id
     root_workunit_id = self.uploader_daemon.auth_thread.workunit_id

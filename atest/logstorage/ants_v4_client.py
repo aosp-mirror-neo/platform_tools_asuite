@@ -14,6 +14,8 @@
 
 """Atest AnTS V4 REST API client implementation."""
 
+from __future__ import annotations
+
 import http.client
 import json
 import logging
@@ -21,11 +23,12 @@ import os
 import ssl
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 import urllib.parse
 
 from atest.logstorage.httplib2 import ca_certs_locater
 import httplib2
+from oauth2client import client as oauth2_client
 
 
 class AntsV4Client:
@@ -35,19 +38,40 @@ class AntsV4Client:
       self,
       creds: Any,
       host: str = 'https://androidteststorage.pa.googleapis.com',
+      credential_refresh_fn: Callable[[], Any] | None = None,
   ):
     self._host = host
     self._creds = creds
+    self._credential_refresh_fn = credential_refresh_fn
     self._auth_lock = threading.Lock()
     self._local = threading.local()
 
+  def _refresh_credentials(self, old_creds: Any = None) -> bool:
+    """Safely refreshes SSO/OAuth access token via callback."""
+    if not self._credential_refresh_fn:
+      return False
+    with self._auth_lock:
+      if old_creds is not None and self._creds is not old_creds:
+        return True
+      logging.info('Refreshing GCP access token for AntsV4Client...')
+      try:
+        new_creds = self._credential_refresh_fn()
+        if new_creds:
+          self._creds = new_creds
+          self._local = threading.local()
+          logging.info('Successfully refreshed access token for AntsV4Client.')
+          return True
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('Failed to refresh access token: %s', e)
+    return False
+
   def _get_http(self):
-    if not hasattr(self._local, 'http'):
+    local = self._local
+    if not hasattr(local, 'http'):
       http_client = httplib2.Http()
-      self._local.http = (
-          self._creds.authorize(http_client) if self._creds else http_client
-      )
-    return self._local.http
+      creds = self._creds
+      local.http = creds.authorize(http_client) if creds else http_client
+    return local.http
 
   def _request(self, method, path, body=None, params=None):
     """Perform HTTP request to the OnePlatform endpoint with retry policy."""
@@ -65,6 +89,7 @@ class AntsV4Client:
     retryable_statuses = (500, 502, 503, 504)
 
     for attempt in range(1, max_attempts + 1):
+      used_creds = self._creds
       logging.debug(
           'AntsV4Client (attempt %d/%d): %s %s',
           attempt,
@@ -76,6 +101,18 @@ class AntsV4Client:
         response, content = self._get_http().request(
             url, method=method, body=body_str, headers=headers
         )
+      except oauth2_client.Error as auth_e:
+        if attempt < max_attempts:
+          logging.warning(
+              'AntsV4Client request %s %s hit auth exception (%s).'
+              ' Attempting token refresh...',
+              method,
+              url,
+              auth_e,
+          )
+          if self._refresh_credentials(used_creds):
+            continue
+        raise
       except Exception as e:  # pylint: disable=broad-exception-caught
         if attempt == max_attempts:
           raise
@@ -94,6 +131,16 @@ class AntsV4Client:
         if content:
           return json.loads(content.decode('utf-8'))
         return None
+
+      if response.status == 401 and attempt < max_attempts:
+        logging.warning(
+            'AntsV4Client request %s %s returned 401 Unauthorized.'
+            ' Attempting token refresh...',
+            method,
+            url,
+        )
+        if self._refresh_credentials(used_creds):
+          continue
 
       if response.status in retryable_statuses and attempt < max_attempts:
         logging.warning(
@@ -366,11 +413,14 @@ class AntsV4Client:
           path_query = url_parts.path
           if url_parts.query:
             path_query += '?' + url_parts.query
+
           with open(artifact_path, 'rb') as f:
             conn.request('PUT', path_query, body=f, headers=headers)
           response = conn.getresponse()
+
           if response.status in (200, 201):
             break
+
           error_body = response.read().decode('utf-8')
         finally:
           conn.close()

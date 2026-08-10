@@ -157,6 +157,7 @@ class BuildClient:
       creds,
       api_version=constants.STORAGE_API_VERSION,
       url=constants.DISCOVERY_SERVICE,
+      credential_refresh_fn=None,
   ):
     """Init BuildClient class.
 
@@ -164,10 +165,12 @@ class BuildClient:
         creds: An oauth2client.OAuth2Credentials instance.
         api_version: The storage API version string.
         url: The discovery service URL string.
+        credential_refresh_fn: Optional callback to refresh credentials.
     """
     self.creds = creds
     self.api_version = api_version
     self.url = url
+    self.credential_refresh_fn = credential_refresh_fn
     self._local = threading.local()
     self._build_v4_client = None
     self._ants_v4_client = None
@@ -204,7 +207,10 @@ class BuildClient:
   def _get_ants_v4_client(self):
     """Lazily initializes and returns the shared AntsV4Client instance."""
     if self._ants_v4_client is None:
-      self._ants_v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+      self._ants_v4_client = ants_v4_client.AntsV4Client(
+          creds=self.creds,
+          credential_refresh_fn=self.credential_refresh_fn,
+      )
     return self._ants_v4_client
 
   def list_branch(self):

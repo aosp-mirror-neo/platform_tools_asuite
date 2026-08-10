@@ -22,6 +22,7 @@ import uuid
 from atest.logstorage import ants_v4_client
 from atest.logstorage import atest_gcp_utils
 from atest.logstorage import logstorage_utils
+from oauth2client import client as oauth2_client
 
 
 class AntsV4ClientTest(unittest.TestCase):
@@ -261,6 +262,47 @@ class AntsV4ClientTest(unittest.TestCase):
       self.assertTrue(mock_locater.called)
     finally:
       os.remove(tmp_path)
+
+  def test_retry_on_401_triggers_token_refresh_and_succeeds(self):
+    mock_new_creds = mock.Mock()
+    mock_new_http = mock.Mock()
+    mock_new_creds.authorize.return_value = mock_new_http
+    mock_refresh_fn = mock.Mock(return_value=mock_new_creds)
+    client_with_refresh = ants_v4_client.AntsV4Client(
+        creds=self.mock_creds, credential_refresh_fn=mock_refresh_fn
+    )
+    mock_resp_401 = mock.Mock(status=401)
+    mock_resp_200 = mock.Mock(status=200)
+    self.mock_http.request.return_value = (mock_resp_401, b'Token expired')
+    mock_new_http.request.return_value = (
+        mock_resp_200,
+        b'{"invocationId": "inv-123"}',
+    )
+    res = client_with_refresh.get_invocation('inv-123')
+    self.assertEqual(res, {'invocationId': 'inv-123'})
+    mock_refresh_fn.assert_called_once()
+    self.assertEqual(client_with_refresh._creds, mock_new_creds)
+
+  def test_retry_on_auth_exception_triggers_token_refresh(self):
+    mock_new_creds = mock.Mock()
+    mock_new_http = mock.Mock()
+    mock_new_creds.authorize.return_value = mock_new_http
+    mock_refresh_fn = mock.Mock(return_value=mock_new_creds)
+    client_with_refresh = ants_v4_client.AntsV4Client(
+        creds=self.mock_creds, credential_refresh_fn=mock_refresh_fn
+    )
+    self.mock_http.request.side_effect = oauth2_client.AccessTokenRefreshError(
+        'The access_token is expired and no refresh_token was provided.'
+    )
+    mock_resp_200 = mock.Mock(status=200)
+    mock_new_http.request.return_value = (
+        mock_resp_200,
+        b'{"invocationId": "inv-123"}',
+    )
+    res = client_with_refresh.get_invocation('inv-123')
+    self.assertEqual(res, {'invocationId': 'inv-123'})
+    mock_refresh_fn.assert_called_once()
+    self.assertEqual(client_with_refresh._creds, mock_new_creds)
 
 
 if __name__ == '__main__':
