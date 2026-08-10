@@ -399,17 +399,19 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       perf_mode.set_invocation_properties(invocation_properties)
 
     creds, inv = None, None
-    if logstorage_utils.is_upload_enabled(extra_args):
-      # Start upload flow early to ensure
-      # INVOCATION_ID is set for generate_run_commands.
-      self._start_upload_flow_thread(extra_args, invocation_properties)
-      creds, inv = self._get_upload_flow_result(extra_args, block=True)
-      metrics.LocalDetectEvent(
-          detect_type=DetectType.UPLOAD_FLOW_MS,
-          result=int((time.time() - upload_start) * 1000),
-      )
-    elif logstorage_utils.is_background_upload_enabled(extra_args):
-      self._start_upload_flow_thread(extra_args, invocation_properties)
+    daemon_port = extra_args.get(constants.BACKGROUND_UPLOAD_DAEMON_PORT)
+    if not daemon_port:
+      if logstorage_utils.is_upload_enabled(extra_args):
+        # Start upload flow early to ensure
+        # INVOCATION_ID is set for generate_run_commands.
+        self._start_upload_flow_thread(extra_args, invocation_properties)
+        creds, inv = self._get_upload_flow_result(extra_args, block=True)
+        metrics.LocalDetectEvent(
+            detect_type=DetectType.UPLOAD_FLOW_MS,
+            result=int((time.time() - upload_start) * 1000),
+        )
+      elif logstorage_utils.is_background_upload_enabled(extra_args):
+        self._start_upload_flow_thread(extra_args, invocation_properties)
 
     try:
       verify_key = atest_utils.get_verify_key(
@@ -450,7 +452,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         finally:
           logging.disable(logging.NOTSET)
 
-      if logstorage_utils.is_background_upload_enabled(extra_args):
+      if not daemon_port and logstorage_utils.is_background_upload_enabled(
+          extra_args
+      ):
         _, inv = self._get_upload_flow_result(extra_args, block=False)
         if inv:
           reporter.test_result_link = (
@@ -601,7 +605,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     daemon_port = extra_args.get(constants.BACKGROUND_UPLOAD_DAEMON_PORT)
     daemon_client = DaemonClient(daemon_port)
     try:
-
       while inputs:
         try:
           readable, _, _ = select.select(inputs, [], [], SELECT_TIMEOUT)
@@ -721,9 +724,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       data = data.decode()
     logging.debug('received: %s', data)
     if data:
-      if daemon_client:
-        raw_bytes = data.encode('utf-8') if isinstance(data, str) else data
-        daemon_client.send_event(raw_bytes)
       data_map[conn] += data
       while True:
         match = EVENT_RE.match(data_map[conn])
@@ -736,6 +736,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           break
         event_name = match.group('event_name')
         event_handler.process_event(event_name, event_data)
+        if daemon_client:
+          line_to_send = f'{event_name} {json.dumps(event_data)}\n'.encode(
+              'utf-8'
+          )
+          daemon_client.send_event(line_to_send)
         data_map[conn] = data_map[conn][match.end() :]
     return bool(data)
 
@@ -1738,6 +1743,7 @@ def extra_args_to_tf_args(
         constants.SMART_TEST_SELECTION,
         constants.CLASS_LEVEL_REPORT,
         constants.SKIP_BUILDING_TEST,
+        constants.BACKGROUND_UPLOAD_DAEMON_PORT,
     ):
       continue
     unsupported_args.append(arg)

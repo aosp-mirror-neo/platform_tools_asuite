@@ -21,6 +21,7 @@ import os
 import ssl
 import threading
 import time
+from typing import Any
 import urllib.parse
 
 from atest.logstorage.httplib2 import ca_certs_locater
@@ -31,10 +32,13 @@ class AntsV4Client:
   """Client for interacting with AnTS V4 OnePlatform API."""
 
   def __init__(
-      self, creds, host='https://androidteststorage.pa.googleapis.com'
+      self,
+      creds: Any,
+      host: str = 'https://androidteststorage.pa.googleapis.com',
   ):
     self._host = host
     self._creds = creds
+    self._auth_lock = threading.Lock()
     self._local = threading.local()
 
   def _get_http(self):
@@ -68,7 +72,6 @@ class AntsV4Client:
           method,
           url,
       )
-
       try:
         response, content = self._get_http().request(
             url, method=method, body=body_str, headers=headers
