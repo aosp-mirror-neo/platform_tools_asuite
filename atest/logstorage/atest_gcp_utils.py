@@ -283,7 +283,10 @@ def _prepare_data(client, invocation_properties: dict[str, str]):
     build_record = client.insert_local_build(external_id, target, branch)
     client.insert_build_attempts(build_record)
     invocation = client.insert_invocation(build_record, invocation_properties)
-    workunit = client.insert_work_unit(invocation)
+    root_wu_body = {
+        'invocationId': invocation['invocationId'],
+    }
+    workunit = client.insert_work_unit(root_wu_body)
     return invocation, workunit, build_record['buildId'], target
   finally:
     logging.disable(logging.NOTSET)
