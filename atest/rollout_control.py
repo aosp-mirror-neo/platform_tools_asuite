@@ -329,3 +329,12 @@ ants_v4_source_of_truth = RolloutControlledFeature(
     feature_id=11,
     randomization_type=_RandomizationType.BY_RUN_ID,
 )
+
+use_build_api_v4 = RolloutControlledFeature(
+    name='Use Build API V4 instead of Build API V3',
+    rollout_percentage=100,
+    env_control_flag='USE_BUILD_API_V4',
+    feature_id=12,
+    randomization_type=_RandomizationType.BY_RUN_ID,
+    print_message='Using Build API V4.',
+)
