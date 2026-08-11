@@ -32,7 +32,7 @@ from atest.metrics import metrics
 JETSKI_BINARY = '/google/bin/releases/jetski-devs/tools/cli'
 
 # The model to use for the analysis (use a flash model for speed)
-JETSKI_MODEL = 'gemini-3.5-flash'
+JETSKI_MODEL = 'Gemini 3.6 Flash'
 
 
 PROMPT_TEMPLATE = """You are a senior software engineer and an expert in debugging Android test failures. Please analyze the following data/signals to identify the root cause of the failure.
@@ -83,41 +83,53 @@ Current Directory: {{current_dir}}
 {{log_files}}
 === END OF RELEVANT LOG FILES ===
 
-## Output format: JSON
+## Output format
 
-Please provide the analysis in JSON format. **CRITICAL: You MUST escape all double quotes inside the JSON string values (especially inside the "suggested_fix" code snippet and "additional_analysis" markdown blocks) using backslashes (e.g. `\"`). Failing to do so will result in invalid JSON.** The JSON should contain:
-- "summary": A brief summary of the test failure and the top potential root causes.
-- "full_analysis": A detailed analysis including:
-    - "potential_root_causes": A list of potential root causes, each with:
-        - "actionable_diagnosis": One sentence final verdict with specific identifiers.
-        - "contents": Evidence, next steps.
-        - "suggested_fix": Optional, a git diff or code snippet illustrating the fix.
-    - "test_failure_explanation": Step-by-step explanation of how the test failed.
-    - "additional_analysis": Detailed analysis in markdown format.
+Please provide the analysis in the following plain text format with clear delimiters. Do NOT output JSON.
+
+Use these exact delimiters to separate sections:
+---ROOT_CAUSE---
+One sentence final verdict with specific identifiers (e.g., class name, method name, file name, line number).
+
+---EXPLANATION---
+Step-by-step explanation of how the test failed, including evidence and next steps.
+
+---SUGGESTED_FIX---
+Optional, a git diff illustrating the fix.
+CRITICAL: The git diff must be a valid unified diff that can be applied. Ensure that:
+1. The file paths in `--- a/path` and `+++ b/path` are correct relative to the Android root directory.
+2. The line numbers and counts in the `@@ -start,count +start,count @@` header are mathematically correct. The `count` must exactly equal the number of context lines + deleted/added lines in that chunk.
+3. Context lines start with a single space.
+
+---END---
+Use this delimiter to mark the end of the suggested fix section and separate it from any trailing text.
 
 Example format:
-{
-  "summary": "test failed. Possible root causes:\\n1. Root Cause 1\\n2. Root Cause 2\\n",
-  "full_analysis": {
-    "potential_root_causes": [
-      {
-        "actionable_diagnosis": "The test failed because RenderService died due to a missing feature configuration for ID 0x67E.",
-        "contents": "Explanation and evidence...",
-        "suggested_fix": "```diff\n- old_code\n+ new_code\n```"
-      }
-    ],
-    "test_failure_explanation": "1. Test started... 2. Assert failed...",
-    "additional_analysis": "### Stack Trace\\n...\\n### Logcat\\n..."
-  }
-}
+---ROOT_CAUSE---
+The test failed because RenderService died due to a missing feature configuration for ID 0x67E in RenderService.java at line 123.
 
-At the very end of your response, after the JSON block, you MUST always add a "Suggested operations:" section to guide the user on what to do next.
+---EXPLANATION---
+1. Test started...
+2. Assert failed...
+
+---SUGGESTED_FIX---
+```diff
+--- a/platform_testing/tests/example/instrumentation/src/android/test/example/helloworld/HelloWorldTest.java
++++ b/platform_testing/tests/example/instrumentation/src/android/test/example/helloworld/HelloWorldTest.java
+@@ -59,4 +59,4 @@ public class HelloWorldTest {
+     public void testHelloWorld() {
+         Log.d(TAG, "testHelloWorld()");
+-        Assert.assertEquals("Hello", "world");
++        Assert.assertEquals("Hello", "Hello");
+     }
 ```
+---END---
+
+At the very end of your response, you MUST always add a "Suggested operations:" section to guide the user on what to do next:
 Suggested operations:
 1) Fix the issue
 2) Re-run the test
-3) Analyze the next failure (if there are any)
-```
+3) Analyze the next failure (include this ONLY if there are other failures)
 """
 
 
@@ -276,35 +288,27 @@ def _print_analysis(stdout: str, out_stream) -> None:
     conversation_id = outer_data.get('conversation_id')
     response_str = outer_data.get('response', '')
 
-    start = response_str.find('{')
-    if start != -1:
-      json_str = response_str[start:]
-      # Sanitize JSON string to handle common LLM escaping issues.
-      json_str = json_str.replace(r"\\'", "'").replace(r"\'", "'")
-      # Fix invalid escape sequences (e.g. \s, \c) by escaping the backslash,
-      # while preserving valid JSON escapes (e.g. \", \n, \\).
-      json_str = re.sub(r'\\(?![\\/bfnrtu"])', r'\\\\', json_str)
-      decoder = json.JSONDecoder(strict=False)
-      inner_data, _ = decoder.raw_decode(json_str)
+    def extract_section(text, header):
+      pattern = rf'\s*---{header}---\s*(.*?)(?=\s*---[A-Z_]+---|\Z)'
+      match = re.search(pattern, text, re.DOTALL)
+      return match.group(1).strip().replace('\r\n', '\n') if match else ''
 
-      root_causes = (
-          inner_data.get('full_analysis', {})
-          .get('potential_root_causes', [])
-      )
-      if root_causes:
-        top_cause = root_causes[0]
-        diagnosis = top_cause.get('actionable_diagnosis')
-        explanation = top_cause.get('contents')
-        suggested_fix = top_cause.get('suggested_fix')
-        if diagnosis:
-          print(f'\n{au.mark_cyan("Root Cause:")} {diagnosis}', file=out_stream)
-          success = True
-        if explanation:
-          print(f'\n{au.mark_cyan("Explanation:")} {explanation}', file=out_stream)
-          success = True
-        if suggested_fix:
-          print(f'\n{au.mark_cyan("Suggested Fix:")}\n{suggested_fix}', file=out_stream)
-          success = True
+    def strip_markdown_links(s):
+      return re.sub(r'\[(.*?)\]\((?:file|https?|http)://.*?\)', r'\1', s)
+
+    root_cause = strip_markdown_links(extract_section(response_str, 'ROOT_CAUSE'))
+    explanation = strip_markdown_links(extract_section(response_str, 'EXPLANATION'))
+    suggested_fix = extract_section(response_str, 'SUGGESTED_FIX')
+
+    if root_cause:
+      print(f'\n{au.mark_cyan("Root Cause:")} {root_cause}', file=out_stream)
+      success = True
+    if explanation:
+      print(f'\n{au.mark_cyan("Explanation:")} {explanation}', file=out_stream)
+      success = True
+    if suggested_fix:
+      print(f'\n{au.mark_cyan("Suggested Fix:")}\n{suggested_fix}', file=out_stream)
+      success = True
 
   except Exception as e:
     logging.warning('Failed to parse Jetski output: %s', e)
