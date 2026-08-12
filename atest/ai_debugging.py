@@ -296,9 +296,30 @@ def _print_analysis(stdout: str, out_stream) -> None:
     def strip_markdown_links(s):
       return re.sub(r'\[(.*?)\]\((?:file|https?|http)://.*?\)', r'\1', s)
 
-    root_cause = strip_markdown_links(extract_section(response_str, 'ROOT_CAUSE'))
-    explanation = strip_markdown_links(extract_section(response_str, 'EXPLANATION'))
-    suggested_fix = extract_section(response_str, 'SUGGESTED_FIX')
+    def highlight_code_blocks(s):
+      return re.sub(r'`(.*?)`', lambda m: au.mark_yellow(m.group(1)), s)
+
+    def colorify_diff(text):
+      lines = text.splitlines()
+      colored_lines = []
+      for line in lines:
+        if line.startswith('--- ') or (line.startswith('-') and not line.startswith('---')):
+          colored_lines.append(au.mark_red(line))
+        elif line.startswith('+++ ') or (line.startswith('+') and not line.startswith('+++')):
+          colored_lines.append(au.mark_green(line))
+        elif line.startswith('@@'):
+          colored_lines.append(au.mark_blue(line))
+        else:
+          colored_lines.append(line)
+      return '\n'.join(colored_lines)
+
+    root_cause = highlight_code_blocks(
+        strip_markdown_links(extract_section(response_str, 'ROOT_CAUSE'))
+    )
+    explanation = highlight_code_blocks(
+        strip_markdown_links(extract_section(response_str, 'EXPLANATION'))
+    )
+    suggested_fix = colorify_diff(extract_section(response_str, 'SUGGESTED_FIX'))
 
     if root_cause:
       print(f'\n{au.mark_cyan("Root Cause:")} {root_cause}', file=out_stream)
