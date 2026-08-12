@@ -938,3 +938,85 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
         body={'contentType': 'text/plain'},
     )
     self.assertEqual(res, {'resourceId': 'res-1'})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.use_build_api_v4.is_enabled')
+  def test_list_branch_v4_success(self, mock_is_enabled, mock_build):
+    mock_is_enabled.return_value = True
+    mock_v4_build = mock.MagicMock()
+    mock_build.return_value = mock_v4_build
+    mock_v4_build.branch().list.return_value.execute.return_value = {'branches': ['git_main']}
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.list_branch()
+
+    mock_v4_build.branch().list.assert_called_once_with(maxResults=10000)
+    self.assertEqual(res, {'branches': ['git_main']})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.use_build_api_v4.is_enabled')
+  def test_list_branch_v4_fallback_to_v3(self, mock_is_enabled, mock_build):
+    mock_is_enabled.return_value = True
+    mock_v4_build = mock.MagicMock()
+    mock_build.return_value = mock_v4_build
+    mock_v4_build.branch().list.return_value.execute.side_effect = Exception('V4 Error')
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    client.client = mock.MagicMock()
+    client.client.branch().list.return_value.execute.return_value = {'branches': ['v3_main']}
+
+    res = client.list_branch()
+
+    client.client.branch().list.assert_called_once_with(maxResults=10000)
+    self.assertEqual(res, {'branches': ['v3_main']})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.use_build_api_v4.is_enabled')
+  def test_list_target_v4_success(self, mock_is_enabled, mock_build):
+    mock_is_enabled.return_value = True
+    mock_v4_build = mock.MagicMock()
+    mock_build.return_value = mock_v4_build
+    mock_v4_build.target().list.return_value.execute.return_value = {'targets': [{'name': 'target1'}]}
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.list_target('git_main')
+
+    mock_v4_build.target().list.assert_called_once_with(branch='git_main', maxResults=10000)
+    self.assertEqual(res, {'targets': [{'name': 'target1'}]})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.use_build_api_v4.is_enabled')
+  def test_get_branch_v4_success(self, mock_is_enabled, mock_build):
+    mock_is_enabled.return_value = True
+    mock_v4_build = mock.MagicMock()
+    mock_build.return_value = mock_v4_build
+    mock_v4_build.branch().get.return_value.execute.return_value = {'name': 'git_main'}
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.get_branch('git_main')
+
+    mock_v4_build.branch().get.assert_called_once_with(resourceId='git_main')
+    self.assertEqual(res, {'name': 'git_main'})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  @mock.patch('atest.logstorage.logstorage_utils.rollout_control.use_build_api_v4.is_enabled')
+  def test_insert_local_build_v4_success(self, mock_is_enabled, mock_build):
+    mock_is_enabled.return_value = True
+    mock_v4_build = mock.MagicMock()
+    mock_build.return_value = mock_v4_build
+    mock_v4_build.build().insert.return_value.execute.return_value = {'buildId': 'L123'}
+
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+    res = client.insert_local_build('ext-123', 'target1', 'git_main')
+
+    mock_v4_build.build().insert.assert_called_once_with(
+        buildType='local',
+        body={
+            'buildId': '',
+            'externalId': 'ext-123',
+            'branch': 'git_main',
+            'target': {'name': 'target1', 'target': 'target1'},
+            'buildAttemptStatus': 'complete',
+        },
+    )
+    self.assertEqual(res, {'buildId': 'L123'})
