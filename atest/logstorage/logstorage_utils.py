@@ -163,6 +163,8 @@ class BuildClient:
         url: The discovery service URL string.
     """
     self.creds = creds
+    self.url = url
+    self._v4_build_client = None
     http_auth = creds.authorize(httplib2.Http())
     self.client = build(
         serviceName=constants.STORAGE_SERVICE_NAME,
@@ -172,16 +174,41 @@ class BuildClient:
         discoveryServiceUrl=url,
     )
 
+  def _get_v4_build_client(self):
+    if self._v4_build_client is None:
+      http_auth = self.creds.authorize(httplib2.Http())
+      v4_version = getattr(constants, 'BUILD_API_V4_VERSION', 'v4') or 'v4'
+      self._v4_build_client = build(
+          serviceName=constants.STORAGE_SERVICE_NAME,
+          version=v4_version,
+          cache_discovery=False,
+          http=http_auth,
+          discoveryServiceUrl=self.url,
+      )
+    return self._v4_build_client
+
   def list_branch(self):
-    """List all branch."""
+    """List all branch with V4 primary & V3 fallback."""
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        v4_build = self._get_v4_build_client()
+        return v4_build.branch().list(maxResults=10000).execute()
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('[Build API V4 Fallback] list_branch failed: %s', e)
     return self.client.branch().list(maxResults=10000).execute()
 
   def list_target(self, branch):
-    """List all target in the branch."""
+    """List all target in the branch with V4 primary & V3 fallback."""
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        v4_build = self._get_v4_build_client()
+        return v4_build.target().list(branch=branch, maxResults=10000).execute()
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('[Build API V4 Fallback] list_target failed: %s', e)
     return self.client.target().list(branch=branch, maxResults=10000).execute()
 
   def get_branch(self, branch):
-    """Get BuildInfo for specific branch.
+    """Get BuildInfo for specific branch with V4 primary & V3 fallback.
 
     Args:
         branch: A string of branch name to query.
@@ -189,16 +216,19 @@ class BuildClient:
     Returns:
         The branch BuildInfo response dict, or empty string if not found.
     """
-    query_branch = ''
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        v4_build = self._get_v4_build_client()
+        return v4_build.branch().get(resourceId=branch).execute()
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('[Build API V4 Fallback] get_branch failed: %s', e)
     try:
-      query_branch = self.client.branch().get(resourceId=branch).execute()
-    # pylint: disable=broad-except
-    except Exception:
+      return self.client.branch().get(resourceId=branch).execute()
+    except Exception:  # pylint: disable=broad-exception-caught
       return ''
-    return query_branch
 
   def insert_local_build(self, external_id, target, branch):
-    """Insert a build record.
+    """Insert a build record with V4 primary & V3 fallback.
 
     Args:
         external_id: unique id of build record.
@@ -215,6 +245,12 @@ class BuildClient:
         'target': {'name': target, 'target': target},
         'buildAttemptStatus': 'complete',
     }
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        v4_build = self._get_v4_build_client()
+        return v4_build.build().insert(buildType='local', body=body).execute()
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('[Build API V4 Fallback] insert_local_build failed: %s', e)
     return self.client.build().insert(buildType='local', body=body).execute()
 
   def insert_build_attempts(self, build_record):
