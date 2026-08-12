@@ -18,7 +18,7 @@
 
 # pylint: disable=invalid-name
 
-from io import StringIO
+import io
 import sys
 import unittest
 from unittest import mock
@@ -29,9 +29,10 @@ from atest.proto import internal_user_log_pb2
 
 
 class MetricsUtilsUnittests(unittest.TestCase):
-  """Unit tests for metrics_utils.py"""
+  """Unit tests for metrics_utils.py."""
 
   def setUp(self) -> None:
+    super().setUp()
     self.maxDiff = None
 
   @mock.patch('atest.metrics.metrics_base.get_user_type', autospec=True)
@@ -40,7 +41,7 @@ class MetricsUtilsUnittests(unittest.TestCase):
 
     # get_user_type return 1(external).
     mock_get_user_type.return_value = 1
-    capture_output = StringIO()
+    capture_output = io.StringIO()
     sys.stdout = capture_output
     metrics_utils.print_data_collection_notice(colorful=False)
     sys.stdout = sys.__stdout__
@@ -62,7 +63,7 @@ class MetricsUtilsUnittests(unittest.TestCase):
         f'Terms of Service (https://policies.google.com/terms).{end}'
         '\n==================\n\n'
     )
-    capture_output = StringIO()
+    capture_output = io.StringIO()
     sys.stdout = capture_output
     metrics_utils.print_data_collection_notice()
     sys.stdout = sys.__stdout__
@@ -95,12 +96,72 @@ class MetricsUtilsUnittests(unittest.TestCase):
         )
     )
     self.assertEqual(len(logged_events), 1)
+    event_internal = internal_user_log_pb2.AtestLogEventInternal.FromString(
+        logged_events[0].source_extension
+    )
     self.assertEqual(
         expected_start_event,
-        internal_user_log_pb2.AtestLogEventInternal.FromString(
-            logged_events[0].source_extension
-        ).atest_start_event,
+        event_internal.atest_start_event,
     )
+    self.assertEqual(
+        event_internal.caller,
+        internal_user_log_pb2.AtestLogEventInternal.HUMAN,
+    )
+    self.assertFalse(event_internal.HasField('session_id'))
+
+  def test_is_agent_invocation_human(self):
+    self.assertEqual(
+        metrics_base.is_agent_invocation(None, None),
+        (internal_user_log_pb2.AtestLogEventInternal.HUMAN, None),
+    )
+    self.assertEqual(
+        metrics_base.is_agent_invocation('', None),
+        (internal_user_log_pb2.AtestLogEventInternal.HUMAN, None),
+    )
+
+  def test_is_agent_invocation_agent(self):
+    self.assertEqual(
+        metrics_base.is_agent_invocation('jetski', 'session-123'),
+        (internal_user_log_pb2.AtestLogEventInternal.AGENT, 'session-123'),
+    )
+    self.assertEqual(
+        metrics_base.is_agent_invocation('gemini_cli', 'session-123'),
+        (internal_user_log_pb2.AtestLogEventInternal.AGENT, 'session-123'),
+    )
+    self.assertEqual(
+        metrics_base.is_agent_invocation('jetski', None),
+        (internal_user_log_pb2.AtestLogEventInternal.AGENT, None),
+    )
+
+  @mock.patch.dict(
+      'os.environ',
+      {'INVOKER_INFO_NAME': 'jetski', 'INVOKER_INFO_SESSION_ID': 'session-abc'},
+  )
+  def test_send_start_event_agent(self):
+    metrics_base.MetricsBase.tool_name = 'test_tool'
+    metrics_base.MetricsBase.user_type = metrics_base.INTERNAL_USER
+    fake_cc = FakeClearcutClient()
+    metrics_base.MetricsBase.cc = fake_cc
+
+    metrics_utils.send_start_event(
+        command_line='test_command',
+        test_references=['test'],
+        cwd='cwd',
+        operating_system='test system',
+        source_root='test_source',
+        hostname='test_host',
+    )
+
+    logged_events = fake_cc.get_logged_events()
+    self.assertEqual(len(logged_events), 1)
+    event_internal = internal_user_log_pb2.AtestLogEventInternal.FromString(
+        logged_events[0].source_extension
+    )
+    self.assertEqual(
+        event_internal.caller,
+        internal_user_log_pb2.AtestLogEventInternal.AGENT,
+    )
+    self.assertEqual(event_internal.session_id, 'session-abc')
 
 
 class FakeClearcutClient:

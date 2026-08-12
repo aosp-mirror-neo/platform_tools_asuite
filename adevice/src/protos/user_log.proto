@@ -45,4 +45,16 @@ message AdeviceLogEvent {
     AdeviceActionEvent adevice_action_event = 5;
   }
   optional string invocation_id = 6;
+
+  enum Caller {
+    UNKNOWN = 0;
+    HUMAN = 1;
+    AGENT = 2;
+  }
+
+  // go/inner-loop-ai-tool-attribution
+  // The caller of the tool.
+  optional Caller caller = 7;
+  // Jetski Trajectory id
+  optional string session_id = 8;
 }

@@ -87,4 +87,17 @@ message AtestLogEventInternal {
     RunTestsFinishEvent run_tests_finish_event = 9;
     LocalDetectEvent local_detect_event = 11;
   }
+
+  enum Caller {
+    UNKNOWN = 0;
+    HUMAN = 1;
+    AGENT = 2;
+  }
+
+  // go/inner-loop-ai-tool-attribution
+  // The caller of the tool.
+  optional Caller caller = 14;
+  // Jetski Trajectory id
+  optional string session_id = 15;
 }
+
