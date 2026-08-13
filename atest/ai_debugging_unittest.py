@@ -162,23 +162,21 @@ class AIDebuggingUnittest(unittest.TestCase):
 
   @mock.patch('atest.atest_utils.mark_cyan', lambda x: f'c({x})')
   @mock.patch('atest.atest_utils.mark_magenta', lambda x: f'm({x})')
+  @mock.patch('atest.atest_utils.mark_yellow', lambda x: f'y({x})')
+  @mock.patch('atest.atest_utils.mark_red', lambda x: f'r({x})')
+  @mock.patch('atest.atest_utils.mark_green', lambda x: f'g({x})')
+  @mock.patch('atest.atest_utils.mark_blue', lambda x: f'b({x})')
   def test_print_analysis_success(self):
     """Test _print_analysis outputs correct format on success."""
     stdout_json = json.dumps({
         'conversation_id': '123-abc',
         'response': (
-            '{\n'
-            '  "summary": "This is summary",\n'
-            '  "full_analysis": {\n'
-            '    "potential_root_causes": [\n'
-            '      {\n'
-            '        "actionable_diagnosis": "Diagnosed root cause",\n'
-            '        "contents": "Evidence details",\n'
-            '        "suggested_fix": "```diff\\n- old\\n+ new\\n```"\n'
-            '      }\n'
-            '    ]\n'
-            '  }\n'
-            '}'
+            '---ROOT_CAUSE---\n'
+            'Diagnosed root cause\n'
+            '---EXPLANATION---\n'
+            'Evidence details\n'
+            '---SUGGESTED_FIX---\n'
+            '```diff\n- old\n+ new\n```'
         ),
     })
 
@@ -188,7 +186,7 @@ class AIDebuggingUnittest(unittest.TestCase):
 
     self.assertIn('c(Root Cause:) Diagnosed root cause', output)
     self.assertIn('c(Explanation:) Evidence details', output)
-    self.assertIn('c(Suggested Fix:)\n```diff\n- old\n+ new\n```', output)
+    self.assertIn('c(Suggested Fix:)\n```diff\nr(- old)\ng(+ new)\n```', output)
     self.assertIn(
         'm(To resume this conversation in order to apply fixes, re-run the '
         'test, or analyze other failures, run:)',
@@ -199,24 +197,31 @@ class AIDebuggingUnittest(unittest.TestCase):
 
   @mock.patch('atest.atest_utils.mark_cyan', lambda x: f'c({x})')
   @mock.patch('atest.atest_utils.mark_magenta', lambda x: f'm({x})')
-  def test_print_analysis_complex_json(self):
-    """Test _print_analysis handles complex/malformed JSON responses."""
+  @mock.patch('atest.atest_utils.mark_yellow', lambda x: f'y({x})')
+  @mock.patch('atest.atest_utils.mark_red', lambda x: f'r({x})')
+  @mock.patch('atest.atest_utils.mark_green', lambda x: f'g({x})')
+  @mock.patch('atest.atest_utils.mark_blue', lambda x: f'b({x})')
+  def test_print_analysis_complex(self):
+    """Test _print_analysis handles complex responses with whitespace and CRLF."""
     stdout_json = json.dumps({
         'conversation_id': '123-abc',
         'response': (
-            'Some raw text {\n'
-            '  "summary": "This is summary\n'
-            'with raw newline and invalid escape \\. and space \\ ",\n'
-            '  "full_analysis": {\n'
-            '    "potential_root_causes": [\n'
-            '      {\n'
-            '        "actionable_diagnosis": "Diagnosed root cause",\n'
-            '        "contents": "Evidence don\\\'t details",\n'
-            '        "suggested_fix": "```diff\\n- old\\n+ new\\n```"\n'
-            '      }\n'
-            '    ]\n'
-            '  }\n'
-            '}\nSome trailing text with bracket: :-}'
+            'Some raw text here...\r\n'
+            '\t---ROOT_CAUSE---   \r\n'
+            'Diagnosed root cause with "quotes" and \\backslashes\\ and don\'t in [`File.java`](file:///path/to/File.java#L12).\r\n'
+            '---EXPLANATION--- \r\n'
+            'Evidence [details](http://example.com/details).\r\n'
+            'More explanation text.\r\n'
+            '  ---SUGGESTED_FIX---  \r\n'
+            '```diff\r\n'
+            '--- a/file.py\r\n'
+            '+++ b/file.py\r\n'
+            '@@ -1,2 +1,2 @@\r\n'
+            '- old\r\n'
+            '+ new\r\n'
+            '```\r\n'
+            '  ---END---  \r\n'
+            'Suggested operations:\r\n1) Fix'
         ),
     })
 
@@ -224,9 +229,20 @@ class AIDebuggingUnittest(unittest.TestCase):
     ai_debugging._print_analysis(stdout_json, out)
     output = out.getvalue()
 
-    self.assertIn('c(Root Cause:) Diagnosed root cause', output)
-    self.assertIn("c(Explanation:) Evidence don't details", output)
-    self.assertIn('c(Suggested Fix:)\n```diff\n- old\n+ new\n```', output)
+    self.assertIn('c(Root Cause:) Diagnosed root cause with "quotes" and \\backslashes\\ and don\'t in y(File.java).', output)
+    self.assertIn('c(Explanation:) Evidence details.\nMore explanation text.', output)
+    self.assertIn(
+        'c(Suggested Fix:)\n'
+        '```diff\n'
+        'r(--- a/file.py)\n'
+        'g(+++ b/file.py)\n'
+        'b(@@ -1,2 +1,2 @@)\n'
+        'r(- old)\n'
+        'g(+ new)\n'
+        '```',
+        output,
+    )
+    self.assertNotIn('Suggested operations', output)
 
   def test_print_analysis_fail(self):
     """Test _print_analysis outputs could not determine on bad JSON."""

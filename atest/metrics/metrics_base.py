@@ -18,7 +18,7 @@ from __future__ import print_function
 
 import getpass
 import logging
-import random
+import os
 import socket
 import subprocess
 import time
@@ -93,13 +93,37 @@ def get_user_type():
 
 
 def get_user_key():
-  """Get user key
-
-  Returns:
-      A UUID.uuid5 keyed on the user's email
-  """
+  """Get user key."""
   key = uuid.uuid5(uuid.NAMESPACE_DNS, get_user_email())
   return key
+
+
+def is_agent_invocation(invoker_info_name=None, invoker_info_session_id=None):
+  """Checks if caller is agent (jetski, gemini) or human.
+
+  go/invoker-info is used as a heuristic for case when tool is invoked by an
+  agent.
+
+  Args:
+      invoker_info_name: The invoker name string or None to read from env.
+      invoker_info_session_id: The session id string or None to read from env.
+
+  Returns:
+      A tuple of (caller enum, session_id string or None).
+  """
+  if invoker_info_name is None:
+    invoker_info_name = os.environ.get('INVOKER_INFO_NAME')
+  if invoker_info_session_id is None:
+    invoker_info_session_id = os.environ.get('INVOKER_INFO_SESSION_ID')
+
+  if invoker_info_name is not None and (
+      'jetski' in invoker_info_name or 'gemini' in invoker_info_name
+  ):
+    return (
+        internal_user_log_pb2.AtestLogEventInternal.AGENT,
+        invoker_info_session_id,
+    )
+  return internal_user_log_pb2.AtestLogEventInternal.HUMAN, None
 
 
 class MetricsBase:
@@ -126,7 +150,6 @@ class MetricsBase:
     """Send metric event to clearcut.
 
     Args:
-        cls: this class object.
         **kwargs: A dict of named arguments.
 
     Returns:
@@ -158,6 +181,11 @@ class MetricsBase:
         'sub_tool_name': cls.sub_tool_name,
         cls._EVENT_NAME: fields_and_values,
     }
+    if cls.user_type == INTERNAL_USER:
+      caller, session_id = is_agent_invocation()
+      params['caller'] = caller
+      if session_id:
+        params['session_id'] = session_id
     log_event = cls._build_full_event(ATEST_EVENTS[cls.user_type](**params))
     cls.cc.log(log_event)
     return cls.cc

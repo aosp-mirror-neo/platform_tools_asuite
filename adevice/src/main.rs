@@ -20,11 +20,13 @@ use clap::Parser;
 use std::fs::File;
 use std::path::PathBuf;
 
+use adevice_proto::user_log::adevice_log_event::Caller;
 use anyhow::Result;
 
 fn is_agentic_invocation() -> bool {
-    std::env::var("GEMINI_CLI").ok().as_deref() == Some("1")
-        || std::env::var("INVOKER_INFO_NAME").ok().as_deref() == Some("jetski")
+    let (caller, _) = metrics::is_agent_invocation();
+    caller == Caller::AGENT
+        || std::env::var("GEMINI_CLI").ok().as_deref() == Some("1")
         || std::env::var("ANTIGRAVITY_AGENT").ok().as_deref() == Some("1")
 }
 

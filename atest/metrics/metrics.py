@@ -13,6 +13,7 @@
 # limitations under the License.
 
 """Metrics class."""
+
 from atest import constants
 from atest.metrics import metrics_base
 
@@ -163,3 +164,10 @@ def get_run_id() -> str:
 def is_internal_user() -> bool:
   """Returns whether the user is a google internal user."""
   return metrics_base.get_user_type() == metrics_base.INTERNAL_USER
+
+
+def is_agent_invocation(invoker_info_name=None, invoker_info_session_id=None):
+  """Checks if caller is agent (jetski, gemini) or human."""
+  return metrics_base.is_agent_invocation(
+      invoker_info_name, invoker_info_session_id
+  )
