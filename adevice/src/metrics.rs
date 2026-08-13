@@ -8,6 +8,7 @@ use adevice_proto::user_log::Duration;
 use adevice_proto::user_log::adevice_log_event::AdeviceActionEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceExitEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceStartEvent;
+use adevice_proto::user_log::adevice_log_event::Caller;
 
 use anyhow::{Result, anyhow};
 use std::env;
@@ -21,6 +22,8 @@ const ENV_OUT: &str = "OUT";
 const ENV_USER: &str = "USER";
 const ENV_TARGET: &str = "TARGET_PRODUCT";
 const ENV_SURVEY_BANNER: &str = "ADEVICE_SURVEY_BANNER";
+const ENV_INVOKER_INFO_NAME: &str = "INVOKER_INFO_NAME";
+const ENV_INVOKER_INFO_SESSION_ID: &str = "INVOKER_INFO_SESSION_ID";
 const METRICS_UPLOADER: &str = "/google/bin/releases/adevice-dev/metrics_uploader";
 const ADEVICE_LOG_SOURCE: i32 = 2265;
 
@@ -38,12 +41,34 @@ pub trait MetricSender {
     fn display_survey(&mut self);
 }
 
+// Checks if caller is agent (jetski, gemini-cli) or human.
+// go/invoker-info is used as a heuristic for case when adevice is invoked by an agent.
+pub fn is_agent_invocation() -> (Caller, Option<String>) {
+    let invoker_name = env::var(ENV_INVOKER_INFO_NAME).ok();
+    let trajectory_id = env::var(ENV_INVOKER_INFO_SESSION_ID).ok();
+    is_agent_invocation_from_env(invoker_name.as_deref(), trajectory_id)
+}
+
+fn is_agent_invocation_from_env(
+    invoker_name: Option<&str>,
+    trajectory_id: Option<String>,
+) -> (Caller, Option<String>) {
+    if let Some(name) = invoker_name {
+        if name.contains("jetski") || name.contains("gemini") {
+            return (Caller::AGENT, trajectory_id);
+        }
+    }
+    (Caller::HUMAN, None)
+}
+
 #[derive(Debug, Clone)]
 pub struct Metrics {
     events: Vec<LogEvent>,
     user: String,
     invocation_id: String,
     hostname: String,
+    caller: Caller,
+    session_id: Option<String>,
 }
 
 impl MetricSender for Metrics {
@@ -145,11 +170,14 @@ impl MetricSender for Metrics {
 
 impl Default for Metrics {
     fn default() -> Self {
+        let (caller, session_id) = is_agent_invocation();
         Metrics {
             events: Vec::new(),
             user: env::var(ENV_USER).unwrap_or("".to_string()),
             invocation_id: Uuid::new_v4().to_string(),
             hostname: get_hostname(),
+            caller,
+            session_id,
         }
     }
 }
@@ -198,6 +226,10 @@ impl Metrics {
         let mut event = AdeviceLogEvent::default();
         event.set_user_key(self.user.to_string());
         event.set_invocation_id(self.invocation_id.to_string());
+        event.set_caller(self.caller);
+        if let Some(ref session_id) = self.session_id {
+            event.set_session_id(session_id.to_string());
+        }
         event
     }
 }
@@ -240,5 +272,66 @@ mod tests {
         metrics.send();
         metrics.events.clear();
         assert_eq!(metrics.events.len(), 0);
+    }
+
+    #[test]
+    fn test_is_agent_invocation_human() {
+        assert_eq!(is_agent_invocation_from_env(None, None), (Caller::HUMAN, None));
+        assert_eq!(is_agent_invocation_from_env(Some(""), None), (Caller::HUMAN, None));
+    }
+
+    #[test]
+    fn test_is_agent_invocation_agent() {
+        assert_eq!(
+            is_agent_invocation_from_env(
+                Some("jetski"),
+                Some("deadbeef-1234-5678-90ab-cdef12345678".to_string())
+            ),
+            (Caller::AGENT, Some("deadbeef-1234-5678-90ab-cdef12345678".to_string()))
+        );
+        assert_eq!(
+            is_agent_invocation_from_env(
+                Some("gemini_cli"),
+                Some("deadbeef-1234-5678-90ab-cdef12345678".to_string())
+            ),
+            (Caller::AGENT, Some("deadbeef-1234-5678-90ab-cdef12345678".to_string()))
+        );
+        assert_eq!(is_agent_invocation_from_env(Some("jetski"), None), (Caller::AGENT, None));
+    }
+
+    #[test]
+    fn test_default_log_event_human() {
+        let metrics = Metrics {
+            events: Vec::new(),
+            user: "test_user".to_string(),
+            invocation_id: "test_inv_id".to_string(),
+            hostname: "test_host".to_string(),
+            caller: Caller::HUMAN,
+            session_id: None,
+        };
+        let event = metrics.default_log_event();
+        assert_eq!(event.user_key(), "test_user");
+        assert_eq!(event.invocation_id(), "test_inv_id");
+        assert_eq!(event.caller(), Caller::HUMAN);
+        assert!(!event.has_session_id());
+        assert_eq!(event.session_id(), "");
+    }
+
+    #[test]
+    fn test_default_log_event_agent() {
+        let metrics = Metrics {
+            events: Vec::new(),
+            user: "test_user".to_string(),
+            invocation_id: "test_inv_id".to_string(),
+            hostname: "test_host".to_string(),
+            caller: Caller::AGENT,
+            session_id: Some("deadbeef-1234-5678-90ab-cdef12345678".to_string()),
+        };
+        let event = metrics.default_log_event();
+        assert_eq!(event.user_key(), "test_user");
+        assert_eq!(event.invocation_id(), "test_inv_id");
+        assert_eq!(event.caller(), Caller::AGENT);
+        assert!(event.has_session_id());
+        assert_eq!(event.session_id(), "deadbeef-1234-5678-90ab-cdef12345678");
     }
 }
