@@ -14,9 +14,8 @@
 
 """Various globals used by atest."""
 
-from collections import namedtuple
 import os
-from pathlib import Path
+import pathlib
 import re
 import tempfile
 
@@ -267,9 +266,9 @@ PACKAGE_OUTPUT_RE = re.compile(
     r'(?P<package>[^(;|\s)]+)\s*'
 )
 
-ATEST_RESULT_ROOT = Path(
+ATEST_RESULT_ROOT = pathlib.Path(
     tempfile.gettempdir(),
-    'atest_result_%s' % Path('~').expanduser().name.replace(' ', '_'),
+    'atest_result_%s' % pathlib.Path('~').expanduser().name.replace(' ', '_'),
 )
 ATEST_TEST_RECORD_PROTO = 'test_record.proto'
 LATEST_RESULT_FILE = os.path.join(ATEST_RESULT_ROOT, 'LATEST', 'test_result')
@@ -320,6 +319,8 @@ TF_GLOBAL_CONFIG = ''
 DISCOVERY_SERVICE = ''
 DISCOVERY_SERVICE_LEGACY = ''
 STORAGE2_TEST_URI = ''
+BUILD_SERVICE_URL = 'https://androidbuild-pa.googleapis.com'
+BUILD_API_USER_PROJECT = None
 
 # Sponge constants.
 SPONGE_PROD_API_URL = ''
