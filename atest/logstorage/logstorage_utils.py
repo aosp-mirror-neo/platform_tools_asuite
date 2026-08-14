@@ -29,6 +29,7 @@ from atest import rollout_control
 from atest.logstorage import ants_v4_client
 from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
+from atest.logstorage import build_v4_client
 from atest.logstorage import converters
 from atest.logstorage import records
 from atest.metrics import metrics
@@ -164,8 +165,8 @@ class BuildClient:
     """
     self.creds = creds
     self.url = url
-    self._v4_build_client = None
-    http_auth = creds.authorize(httplib2.Http())
+    self._v4_client = build_v4_client.BuildV4Client(creds=creds)
+    http_auth = creds.authorize(httplib2.Http()) if creds else httplib2.Http()
     self.client = build(
         serviceName=constants.STORAGE_SERVICE_NAME,
         version=api_version,
@@ -174,25 +175,11 @@ class BuildClient:
         discoveryServiceUrl=url,
     )
 
-  def _get_v4_build_client(self):
-    if self._v4_build_client is None:
-      http_auth = self.creds.authorize(httplib2.Http())
-      v4_version = getattr(constants, 'BUILD_API_V4_VERSION', 'v4') or 'v4'
-      self._v4_build_client = build(
-          serviceName=constants.STORAGE_SERVICE_NAME,
-          version=v4_version,
-          cache_discovery=False,
-          http=http_auth,
-          discoveryServiceUrl=self.url,
-      )
-    return self._v4_build_client
-
   def list_branch(self):
     """List all branch with V4 primary & V3 fallback."""
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        v4_build = self._get_v4_build_client()
-        return v4_build.branch().list(maxResults=10000).execute()
+        return self._v4_client.list_all_branches()
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] list_branch failed: %s', e)
     return self.client.branch().list(maxResults=10000).execute()
@@ -201,8 +188,7 @@ class BuildClient:
     """List all target in the branch with V4 primary & V3 fallback."""
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        v4_build = self._get_v4_build_client()
-        return v4_build.target().list(branch=branch, maxResults=10000).execute()
+        return self._v4_client.list_all_targets(branch=branch)
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] list_target failed: %s', e)
     return self.client.target().list(branch=branch, maxResults=10000).execute()
@@ -218,8 +204,7 @@ class BuildClient:
     """
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        v4_build = self._get_v4_build_client()
-        return v4_build.branch().get(resourceId=branch).execute()
+        return self._v4_client.get_branch(branch=branch)
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] get_branch failed: %s', e)
     try:
@@ -238,6 +223,23 @@ class BuildClient:
     Returns:
         A build record object.
     """
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        res = self._v4_client.insert_local_build(
+            external_id=external_id, target=target, branch=branch
+        )
+        if res:
+          if 'buildId' not in res and 'id' in res:
+            res['buildId'] = res['id']
+          if 'target' not in res or isinstance(res['target'], str):
+            res['target'] = {'name': target, 'target': target}
+          if 'branch' not in res:
+            res['branch'] = branch
+        return res
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[Build API V4 Fallback] insert_local_build failed: %s', e
+        )
     body = {
         'buildId': '',
         'externalId': external_id,
@@ -245,16 +247,10 @@ class BuildClient:
         'target': {'name': target, 'target': target},
         'buildAttemptStatus': 'complete',
     }
-    if rollout_control.use_build_api_v4.is_enabled():
-      try:
-        v4_build = self._get_v4_build_client()
-        return v4_build.build().insert(buildType='local', body=body).execute()
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        logging.warning('[Build API V4 Fallback] insert_local_build failed: %s', e)
     return self.client.build().insert(buildType='local', body=body).execute()
 
   def insert_build_attempts(self, build_record):
-    """Insert a build attempt record.
+    """Insert a build attempt record with V4 primary & V3 fallback.
 
     Args:
         build_record: build record.
@@ -262,12 +258,24 @@ class BuildClient:
     Returns:
         A build attempt object.
     """
+    if rollout_control.use_build_api_v4.is_enabled():
+      try:
+        return self._v4_client.insert_build_attempts(build_record)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[Build API V4 Fallback] insert_build_attempts failed: %s', e
+        )
     build_attempt = {'id': 0, 'status': 'complete', 'successful': True}
+    target = build_record.get('target')
+    if isinstance(target, dict):
+      target_name = target.get('name') or target.get('target')
+    else:
+      target_name = str(target)
     return (
         self.client.buildattempt()
         .insert(
             buildId=build_record['buildId'],
-            target=build_record['target']['name'],
+            target=target_name,
             body=build_attempt,
         )
         .execute()
