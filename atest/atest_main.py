@@ -1110,6 +1110,9 @@ class _AtestMain:
       perf_mode.set_default_argument_values(args)
       perf_mode.set_custom_arguments_based_on_test_infos(args, test_infos)
 
+    if atest_utils.is_agentic_invocation():
+      args.fail_fast = True
+
     if getattr(args, 'fail_fast', False):
       for tinfo in test_infos:
         if tinfo.test_runner == 'MoblyTestRunner':

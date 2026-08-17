@@ -484,14 +484,21 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch('atest.atest_utils.print_and_log_warning')
   def test_inject_default_args_mobly_fail_fast_warning(self, mock_log_warning):
     """Tests that fail-fast with Mobly logs a warning."""
-    mobly_tinfo = test_info.TestInfo(
-        'mobly_test', 'MoblyTestRunner', set()
-    )
+    mobly_tinfo = test_info.TestInfo('mobly_test', 'MoblyTestRunner', set())
     args = argparse.Namespace(fail_fast=True)
     atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
         [mobly_tinfo], args
     )
     mock_log_warning.assert_called_once()
+
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  def test_agentic_invocation_defaults_to_fail_fast(self, _mock_agent):
+    """Test that agentic invocations default to --fail-fast."""
+    parsed_args = atest_main._parse_args(['test_name'])
+    atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
+        [test_info.TestInfo('test_name', 'runner', set())], parsed_args
+    )
+    self.assertTrue(parsed_args.fail_fast)
 
   @mock.patch.object(
       atest_main._AtestMain, '_get_build_targets', return_value=None
