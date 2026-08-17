@@ -20,9 +20,12 @@
 # pylint: disable=missing-function-docstring
 # pylint: disable=too-many-lines
 
+import collections
+import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
@@ -1352,6 +1355,134 @@ def robolectric_tests_suite(info):
       'robolectric-tests'
   )
   return info
+
+
+class LazyJsonDictAndSqliteDictTest(unittest.TestCase):
+  """Tests for LazyJsonDict and SqliteDict."""
+
+  def test_lazy_json_dict_basic_operations(self):
+    json_data = {
+        'module_name': 'MyTestModule',
+        'compatibility_suites': ['ravenwood-tests', 'cts'],
+        'installed': ['/path/to/test'],
+        'class': ['JAVA_LIBRARIES'],
+    }
+    lazy_dict = module_info.LazyJsonDict(json.dumps(json_data))
+
+    self.assertIsInstance(lazy_dict, collections.abc.Mapping)
+    self.assertIsInstance(lazy_dict, (dict, collections.abc.Mapping))
+    self.assertEqual(lazy_dict['module_name'], 'MyTestModule')
+    self.assertEqual(lazy_dict.get('module_name'), 'MyTestModule')
+    self.assertEqual(lazy_dict.get('non_existent', 'default'), 'default')
+    self.assertIn('compatibility_suites', lazy_dict)
+    self.assertNotIn('non_existent', lazy_dict)
+    self.assertEqual(len(lazy_dict), 4)
+    self.assertEqual(set(lazy_dict.keys()), set(json_data.keys()))
+    self.assertEqual(lazy_dict.copy(), json_data)
+    self.assertEqual(lazy_dict, json_data)
+    self.assertIn('LazyJsonDict', repr(lazy_dict))
+
+  def test_is_suite_in_compatibility_suites_with_lazy_json_dict(self):
+    mod_info = module_info.ModuleInfo()
+    ravenwood_json = json.dumps({
+        constants.MODULE_COMPATIBILITY_SUITES: ['ravenwood-tests'],
+    })
+    robo_json = json.dumps({
+        constants.MODULE_COMPATIBILITY_SUITES: ['robolectric-tests'],
+    })
+    multi_json = json.dumps({
+        constants.MODULE_COMPATIBILITY_SUITES: ['cts', 'host-unit-tests'],
+    })
+
+    lazy_ravenwood = module_info.LazyJsonDict(ravenwood_json)
+    lazy_robo = module_info.LazyJsonDict(robo_json)
+    lazy_multi = module_info.LazyJsonDict(multi_json)
+
+    self.assertTrue(
+        mod_info.is_suite_in_compatibility_suites(
+            'ravenwood-tests', lazy_ravenwood
+        )
+    )
+    self.assertFalse(
+        mod_info.is_suite_in_compatibility_suites(
+            'robolectric-tests', lazy_ravenwood
+        )
+    )
+    self.assertTrue(
+        mod_info.is_suite_in_compatibility_suites(
+            'robolectric-tests', lazy_robo
+        )
+    )
+    self.assertTrue(
+        mod_info.is_suite_in_compatibility_suites('cts', lazy_multi)
+    )
+    self.assertTrue(
+        mod_info.is_suite_in_compatibility_suites(
+            'host-unit-tests', lazy_multi
+        )
+    )
+    self.assertFalse(
+        mod_info.is_suite_in_compatibility_suites('vts', lazy_multi)
+    )
+    self.assertFalse(
+        mod_info.is_suite_in_compatibility_suites('cts', 'invalid_string')
+    )
+    self.assertFalse(
+        mod_info.is_suite_in_compatibility_suites('cts', None)
+    )
+
+  def test_sqlite_dict_with_lazy_json_dict(self):
+    conn = sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE modules (key TEXT PRIMARY KEY, value TEXT)')
+    conn.execute('CREATE TABLE path_modules (key TEXT PRIMARY KEY, value TEXT)')
+
+    mod1_data = {
+        constants.MODULE_NAME: 'TestModule1',
+        constants.MODULE_COMPATIBILITY_SUITES: ['ravenwood-tests'],
+        constants.MODULE_PATH: ['path/to/mod1'],
+    }
+    mod2_data = {
+        constants.MODULE_NAME: 'TestModule2',
+        constants.MODULE_COMPATIBILITY_SUITES: ['robolectric-tests'],
+        constants.MODULE_PATH: ['path/to/mod2'],
+    }
+    conn.execute(
+        'INSERT INTO modules VALUES (?, ?)',
+        ('TestModule1', json.dumps(mod1_data)),
+    )
+    conn.execute(
+        'INSERT INTO modules VALUES (?, ?)',
+        ('TestModule2', json.dumps(mod2_data)),
+    )
+    conn.execute(
+        'INSERT INTO path_modules VALUES (?, ?)',
+        ('path/to/mod1', json.dumps([mod1_data])),
+    )
+
+    modules_sqlite = module_info.SqliteDict(conn, 'modules')
+    path_modules_sqlite = module_info.SqliteDict(conn, 'path_modules')
+
+    self.assertEqual(len(modules_sqlite), 2)
+    self.assertIn('TestModule1', modules_sqlite)
+    self.assertIn('TestModule2', modules_sqlite)
+
+    val1 = modules_sqlite['TestModule1']
+    self.assertIsInstance(val1, module_info.LazyJsonDict)
+    self.assertEqual(val1[constants.MODULE_NAME], 'TestModule1')
+
+    items = dict(modules_sqlite.items())
+    self.assertIn('TestModule1', items)
+    self.assertIn('TestModule2', items)
+    self.assertIsInstance(items['TestModule1'], module_info.LazyJsonDict)
+
+    values = list(modules_sqlite.values())
+    self.assertEqual(len(values), 2)
+    self.assertTrue(all(isinstance(v, module_info.LazyJsonDict) for v in values))
+
+    path_val = path_modules_sqlite['path/to/mod1']
+    self.assertIsInstance(path_val, module_info.LazyJsonDict)
+    self.assertEqual(len(path_val), 1)
+    self.assertEqual(list(path_val)[0][constants.MODULE_NAME], 'TestModule1')
 
 
 if __name__ == '__main__':
