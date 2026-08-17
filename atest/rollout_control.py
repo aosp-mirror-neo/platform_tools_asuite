@@ -324,7 +324,7 @@ write_to_ants_v4 = RolloutControlledFeature(
 
 ants_v4_source_of_truth = RolloutControlledFeature(
     name='Use AnTS V4 as source of truth for read methods',
-    rollout_percentage=0,
+    rollout_percentage=100,
     env_control_flag='ANTS_V4_SOURCE_OF_TRUTH',
     feature_id=11,
     randomization_type=_RandomizationType.BY_RUN_ID,
