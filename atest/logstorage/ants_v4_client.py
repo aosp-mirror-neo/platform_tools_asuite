@@ -14,21 +14,64 @@
 
 """Atest AnTS V4 REST API client implementation."""
 
+from __future__ import annotations
+
+import http.client
 import json
 import logging
+import os
+import ssl
+import threading
 import time
+from typing import Any, Callable
 import urllib.parse
+
+from atest.logstorage.httplib2 import ca_certs_locater
 import httplib2
+from oauth2client import client as oauth2_client
 
 
 class AntsV4Client:
   """Client for interacting with AnTS V4 OnePlatform API."""
 
   def __init__(
-      self, creds, host='https://androidteststorage.pa.googleapis.com'
+      self,
+      creds: Any,
+      host: str = 'https://androidteststorage.pa.googleapis.com',
+      credential_refresh_fn: Callable[[], Any] | None = None,
   ):
     self._host = host
-    self._http = creds.authorize(httplib2.Http()) if creds else httplib2.Http()
+    self._creds = creds
+    self._credential_refresh_fn = credential_refresh_fn
+    self._auth_lock = threading.Lock()
+    self._local = threading.local()
+
+  def _refresh_credentials(self, old_creds: Any = None) -> bool:
+    """Safely refreshes SSO/OAuth access token via callback."""
+    if not self._credential_refresh_fn:
+      return False
+    with self._auth_lock:
+      if old_creds is not None and self._creds is not old_creds:
+        return True
+      logging.info('Refreshing GCP access token for AntsV4Client...')
+      try:
+        new_creds = self._credential_refresh_fn()
+        if new_creds:
+          self._creds = new_creds
+          self._local = threading.local()
+          logging.info('Successfully refreshed access token for AntsV4Client.')
+          return True
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning('Failed to refresh access token: %s', e)
+    return False
+
+  def _get_http(self):
+    local = self._local
+    if not hasattr(local, 'http'):
+      http_client = httplib2.Http()
+      creds = self._creds
+      local.http = creds.authorize(http_client) if creds else http_client
+    return local.http
 
   def _request(self, method, path, body=None, params=None):
     """Perform HTTP request to the OnePlatform endpoint with retry policy."""
@@ -46,21 +89,30 @@ class AntsV4Client:
     retryable_statuses = (500, 502, 503, 504)
 
     for attempt in range(1, max_attempts + 1):
-      if attempt == 1:
-        logging.debug('AntsV4Client: %s %s', method, url)
-      else:
-        logging.debug(
-            'AntsV4Client (attempt %d/%d): %s %s',
-            attempt,
-            max_attempts,
-            method,
-            url,
-        )
-
+      used_creds = self._creds
+      logging.debug(
+          'AntsV4Client (attempt %d/%d): %s %s',
+          attempt,
+          max_attempts,
+          method,
+          url,
+      )
       try:
-        response, content = self._http.request(
+        response, content = self._get_http().request(
             url, method=method, body=body_str, headers=headers
         )
+      except oauth2_client.Error as auth_e:
+        if attempt < max_attempts:
+          logging.warning(
+              'AntsV4Client request %s %s hit auth exception (%s).'
+              ' Attempting token refresh...',
+              method,
+              url,
+              auth_e,
+          )
+          if self._refresh_credentials(used_creds):
+            continue
+        raise
       except Exception as e:  # pylint: disable=broad-exception-caught
         if attempt == max_attempts:
           raise
@@ -79,6 +131,16 @@ class AntsV4Client:
         if content:
           return json.loads(content.decode('utf-8'))
         return None
+
+      if response.status == 401 and attempt < max_attempts:
+        logging.warning(
+            'AntsV4Client request %s %s returned 401 Unauthorized.'
+            ' Attempting token refresh...',
+            method,
+            url,
+        )
+        if self._refresh_credentials(used_creds):
+          continue
 
       if response.status in retryable_statuses and attempt < max_attempts:
         logging.warning(
@@ -172,16 +234,46 @@ class AntsV4Client:
     }
     return self._request('GET', '/v4/tests', params=params)
 
-  def batch_insert_test_results(self, body):
+  def batch_insert_test_results(self, body, invocation_id=None):
     """Batch insert test results."""
+    params = {}
+    clean_body = dict(body) if isinstance(body, dict) else body
+    if not invocation_id and isinstance(clean_body, dict):
+      invocation_id = clean_body.pop('invocation_id', None) or clean_body.pop(
+          'invocationId', None
+      )
+    elif isinstance(clean_body, dict):
+      clean_body.pop('invocation_id', None)
+      clean_body.pop('invocationId', None)
+
+    if invocation_id:
+      params['invocation_id'] = invocation_id
     return self._request(
-        'POST', '/v4/tests/batchInsert', body=self._wrap_body(body)
+        'POST',
+        '/v4/tests/batchInsert',
+        body=self._wrap_body(clean_body),
+        params=params or None,
     )
 
-  def bulk_insert_test_results(self, body):
+  def bulk_insert_test_results(self, body, invocation_id=None):
     """Bulk insert test results."""
+    params = {}
+    clean_body = dict(body) if isinstance(body, dict) else body
+    if not invocation_id and isinstance(clean_body, dict):
+      invocation_id = clean_body.pop('invocation_id', None) or clean_body.pop(
+          'invocationId', None
+      )
+    elif isinstance(clean_body, dict):
+      clean_body.pop('invocation_id', None)
+      clean_body.pop('invocationId', None)
+
+    if invocation_id:
+      params['invocation_id'] = invocation_id
     return self._request(
-        'POST', '/v4/tests/bulkInsert', body=self._wrap_body(body)
+        'POST',
+        '/v4/tests/bulkInsert',
+        body=self._wrap_body(clean_body),
+        params=params or None,
     )
 
   def update_test_result(self, test_result_id, body):
@@ -212,8 +304,9 @@ class AntsV4Client:
       params['work_unit_id'] = work_unit_id
     if result_id:
       params['result_id'] = result_id
+    res_id_quoted = urllib.parse.quote(resource_id)
     return self._request(
-        'GET', f'/v4/testArtifacts/{resource_id}:uploadUrl', params=params
+        'GET', f'/v4/testArtifacts/{res_id_quoted}:uploadUrl', params=params
     )
 
   def clone_test_artifact(
@@ -223,17 +316,27 @@ class AntsV4Client:
       upload_token=None,
       google_file_pointer=None,
       body=None,
+      work_unit_id=None,
+      result_id=None,
   ):
     """Clone a staged or existing file to finalize upload."""
-    req_body = {'invocation_id': invocation_id}
+    params = {'invocation_id': invocation_id}
+    if work_unit_id:
+      params['work_unit_id'] = work_unit_id
+    if result_id:
+      params['result_id'] = result_id
     if upload_token:
-      req_body['upload_token'] = upload_token
+      params['upload_token'] = upload_token
     if google_file_pointer:
-      req_body['google_file_pointer'] = google_file_pointer
-    if body:
-      req_body['body'] = body
+      params['google_file_pointer'] = google_file_pointer
+
+    clone_body = self._wrap_body(body) if body else {}
+    res_id_quoted = urllib.parse.quote(resource_id)
     return self._request(
-        'POST', f'/v4/testArtifacts/{resource_id}:clone', body=req_body
+        'POST',
+        f'/v4/testArtifacts/{res_id_quoted}:clone',
+        body=clone_body,
+        params=params,
     )
 
   def list_test_artifacts(self, invocation_id, max_results=1000):
@@ -246,5 +349,101 @@ class AntsV4Client:
 
   def update_test_artifact(self, resource_id, invocation_id, body):
     """Update test artifact metadata."""
-    body['invocation_id'] = invocation_id
-    return self._request('PUT', f'/v4/testArtifacts/{resource_id}', body=body)
+    req_body = dict(body) if isinstance(body, dict) else {}
+    req_body['invocation_id'] = invocation_id
+    return self._request(
+        'PUT', f'/v4/testArtifacts/{resource_id}', body=req_body
+    )
+
+  def upload_artifact(
+      self,
+      resource_id,
+      invocation_id,
+      artifact_path,
+      work_unit_id=None,
+      result_id=None,
+      metadata=None,
+  ):
+    """Uploads a file directly to AnTS V4 GCS via uploadUrl."""
+    if not os.path.exists(artifact_path):
+      logging.warning('Artifact path does not exist: %s', artifact_path)
+      return None
+
+    # 1. Get upload URL
+    res = self.get_test_artifact_upload_url(
+        resource_id, invocation_id, work_unit_id, result_id
+    )
+    if not res:
+      return None
+    upload_url = res.get('signedUrl') or res.get('signed_url')
+    upload_token = res.get('uploadToken') or res.get('upload_token')
+    if not upload_url or not upload_token:
+      return None
+
+    # 2. PUT data
+    file_size = os.path.getsize(artifact_path)
+
+    # Large files over 100MB should be logged, maybe chunked later
+    if file_size > 100 * 1024 * 1024:
+      logging.info(
+          'Uploading large artifact: %s (%.1f MB)',
+          artifact_path,
+          file_size / (1024 * 1024),
+      )
+
+    headers = {
+        'Content-Length': str(file_size),
+    }
+
+    ctx = ssl.create_default_context()
+    try:
+      ca_file = ca_certs_locater.get()
+      if ca_file and os.path.exists(ca_file):
+        ctx.load_verify_locations(cafile=ca_file)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+      logging.warning('Failed to load CA certs: %s', e)
+
+    url_parts = urllib.parse.urlparse(upload_url)
+
+    max_retries = 3
+    for attempt in range(1, max_retries + 1):
+      try:
+        conn = http.client.HTTPSConnection(url_parts.netloc, context=ctx)
+        try:
+          path_query = url_parts.path
+          if url_parts.query:
+            path_query += '?' + url_parts.query
+
+          with open(artifact_path, 'rb') as f:
+            conn.request('PUT', path_query, body=f, headers=headers)
+          response = conn.getresponse()
+
+          if response.status in (200, 201):
+            break
+
+          error_body = response.read().decode('utf-8')
+        finally:
+          conn.close()
+
+        if response.status >= 500 and attempt < max_retries:
+          time.sleep(2 * attempt)
+          continue
+        else:
+          raise RuntimeError(
+              f'GCS upload failed {response.status}. Response: {error_body}'
+          )
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        if attempt == max_retries:
+          logging.error('Failed to upload artifact %s: %s', artifact_path, e)
+          return None
+        time.sleep(2 * attempt)
+
+    # 3. Finalize with clone
+    return self.clone_test_artifact(
+        resource_id=resource_id,
+        invocation_id=invocation_id,
+        upload_token=upload_token,
+        body=metadata,
+        work_unit_id=work_unit_id,
+        result_id=result_id,
+    )

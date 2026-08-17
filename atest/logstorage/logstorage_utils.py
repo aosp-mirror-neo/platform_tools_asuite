@@ -18,6 +18,8 @@
 from __future__ import print_function
 
 import logging
+import os
+import threading
 import time
 from typing import Any
 import uuid
@@ -155,6 +157,7 @@ class BuildClient:
       creds,
       api_version=constants.STORAGE_API_VERSION,
       url=constants.DISCOVERY_SERVICE,
+      credential_refresh_fn=None,
   ):
     """Init BuildClient class.
 
@@ -162,24 +165,59 @@ class BuildClient:
         creds: An oauth2client.OAuth2Credentials instance.
         api_version: The storage API version string.
         url: The discovery service URL string.
+        credential_refresh_fn: Optional callback to refresh credentials.
     """
     self.creds = creds
+    self.api_version = api_version
     self.url = url
-    self._v4_client = build_v4_client.BuildV4Client(creds=creds)
-    http_auth = creds.authorize(httplib2.Http()) if creds else httplib2.Http()
-    self.client = build(
-        serviceName=constants.STORAGE_SERVICE_NAME,
-        version=api_version,
-        cache_discovery=False,
-        http=http_auth,
-        discoveryServiceUrl=url,
-    )
+    self.credential_refresh_fn = credential_refresh_fn
+    self._local = threading.local()
+    self._build_v4_client = None
+    self._ants_v4_client = None
+
+  @property
+  def client(self):
+    """Thread-safe lazy initialization of Google Discovery Client."""
+    if not hasattr(self._local, 'client'):
+      http_auth = (
+          self.creds.authorize(httplib2.Http())
+          if self.creds
+          else httplib2.Http()
+      )
+      self._local.client = build(
+          serviceName=constants.STORAGE_SERVICE_NAME,
+          version=self.api_version,
+          cache_discovery=False,
+          http=http_auth,
+          discoveryServiceUrl=self.url,
+      )
+    return self._local.client
+
+  @client.setter
+  def client(self, value):
+    """Thread-local setter for unit test mocking."""
+    self._local.client = value
+
+  def _get_build_v4_client(self):
+    """Lazily initializes and returns the shared BuildV4Client instance."""
+    if self._build_v4_client is None:
+      self._build_v4_client = build_v4_client.BuildV4Client(creds=self.creds)
+    return self._build_v4_client
+
+  def _get_ants_v4_client(self):
+    """Lazily initializes and returns the shared AntsV4Client instance."""
+    if self._ants_v4_client is None:
+      self._ants_v4_client = ants_v4_client.AntsV4Client(
+          creds=self.creds,
+          credential_refresh_fn=self.credential_refresh_fn,
+      )
+    return self._ants_v4_client
 
   def list_branch(self):
     """List all branch with V4 primary & V3 fallback."""
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        return self._v4_client.list_all_branches()
+        return self._get_build_v4_client().list_all_branches()
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] list_branch failed: %s', e)
     return self.client.branch().list(maxResults=10000).execute()
@@ -188,7 +226,7 @@ class BuildClient:
     """List all target in the branch with V4 primary & V3 fallback."""
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        return self._v4_client.list_all_targets(branch=branch)
+        return self._get_build_v4_client().list_all_targets(branch=branch)
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] list_target failed: %s', e)
     return self.client.target().list(branch=branch, maxResults=10000).execute()
@@ -204,7 +242,7 @@ class BuildClient:
     """
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        return self._v4_client.get_branch(branch=branch)
+        return self._get_build_v4_client().get_branch(branch=branch)
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning('[Build API V4 Fallback] get_branch failed: %s', e)
     try:
@@ -225,7 +263,7 @@ class BuildClient:
     """
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        res = self._v4_client.insert_local_build(
+        res = self._get_build_v4_client().insert_local_build(
             external_id=external_id, target=target, branch=branch
         )
         if res:
@@ -260,7 +298,7 @@ class BuildClient:
     """
     if rollout_control.use_build_api_v4.is_enabled():
       try:
-        return self._v4_client.insert_build_attempts(build_record)
+        return self._get_build_v4_client().insert_build_attempts(build_record)
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.warning(
             '[Build API V4 Fallback] insert_build_attempts failed: %s', e
@@ -332,7 +370,7 @@ class BuildClient:
     ants_v4_helper.log_shadow_invocation_insert(invocation)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_invocation_dict(invocation)
         v4_response = v4_client.insert_invocation(v4_body)
         logging.info('[AnTS V4] Success inserting invocation.')
@@ -385,50 +423,42 @@ class BuildClient:
     )
     # Because invocation revision will be update by TF, we need to fetch
     # latest invocation revision to update status correctly.
-    count = 0
-    v3_invs = []
-    while count < 5:
+    invocations = []
+    if rollout_control.ants_v4_source_of_truth.is_enabled():
       try:
-        v3_invs = (
-            self.client.invocation()
-            .list(invocationId=inv.invocation_id, maxResults=10)
-            .execute()
-            .get('invocations', [])
-        )
-        if v3_invs:
-          break
-      except Exception as v3_e:  # pylint: disable=broad-exception-caught
+        if self.creds:
+          v4_client = self._get_ants_v4_client()
+          invocations = v4_client.list_invocations(
+              inv.invocation_id, max_results=10
+          ).get('invocations', [])
+      except Exception as v4_e:  # pylint: disable=broad-exception-caught
         logging.warning(
-            '[AnTS Dual Read Error] Failed V3 list_invocations for %s: %s',
+            '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
             inv.invocation_id,
-            v3_e,
+            v4_e,
         )
-      time.sleep(0.5)
-      count += 1
 
-    v4_invs = []
-    try:
-      if hasattr(self, 'creds') and self.creds:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-        v4_invs = v4_client.list_invocations(
-            inv.invocation_id, max_results=10
-        ).get('invocations', [])
-    except Exception as v4_e:  # pylint: disable=broad-exception-caught
-      logging.warning(
-          '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
-          inv.invocation_id,
-          v4_e,
-      )
-
-    if v3_invs or v4_invs:
-      ants_v4_helper.compare_invocation_list_responses(
-          inv.invocation_id, v3_invs, v4_invs
-      )
-
-    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_invs:
-      invocations = v4_invs
-    else:
-      invocations = v3_invs
+    # Fall back to V3 if V4 is disabled or failed to return invocations.
+    if not invocations:
+      count = 0
+      while count < 5:
+        try:
+          invocations = (
+              self.client.invocation()
+              .list(invocationId=inv.invocation_id, maxResults=10)
+              .execute()
+              .get('invocations', [])
+          )
+          if invocations:
+            break
+        except Exception as v3_e:  # pylint: disable=broad-exception-caught
+          logging.warning(
+              '[AnTS Dual Read Error] Failed V3 list_invocations for %s: %s',
+              inv.invocation_id,
+              v3_e,
+          )
+        time.sleep(0.5)
+        count += 1
 
     if invocations:
       latest_revision = invocations[-1].get('revision', '')
@@ -442,8 +472,10 @@ class BuildClient:
     ants_v4_helper.log_shadow_invocation_update(inv.to_dict())
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_invocation_dict(inv.to_dict())
+        if inv.revision:
+          v4_body['revision'] = inv.revision
         v4_response = v4_client.update_invocation(inv.invocation_id, v4_body)
         logging.info(
             '[AnTS V4] Success updating invocation %s.', inv.invocation_id
@@ -501,26 +533,21 @@ class BuildClient:
     Raises:
         RuntimeError: If failed to get invocation.
     """
+    if rollout_control.ants_v4_source_of_truth.is_enabled():
+      try:
+        if self.creds:
+          v4_client = self._get_ants_v4_client()
+          v4_res = v4_client.get_invocation(invocation_id)
+          if v4_res:
+            return records.InvocationRecord.from_v4_dict(v4_res)
+      except Exception as v4_e:  # pylint: disable=broad-exception-caught
+        logging.warning(
+            '[AnTS V4 Read Error] Failed V4 get_invocation for %s: %s',
+            invocation_id,
+            v4_e,
+        )
+
     v3_res = self.client.invocation().get(resourceId=invocation_id).execute()
-
-    v4_res = None
-    try:
-      if hasattr(self, 'creds') and self.creds:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-        v4_res = v4_client.get_invocation(invocation_id)
-    except Exception as v4_e:  # pylint: disable=broad-exception-caught
-      logging.warning(
-          '[AnTS V4 Read Error] Failed V4 get_invocation for %s: %s',
-          invocation_id,
-          v4_e,
-      )
-
-    if v3_res and v4_res:
-      ants_v4_helper.compare_invocation_responses(invocation_id, v3_res, v4_res)
-
-    if rollout_control.ants_v4_source_of_truth.is_enabled() and v4_res:
-      return records.InvocationRecord.from_v4_dict(v4_res)
-
     return records.InvocationRecord.from_v3_dict(v3_res)
 
   def insert_work_unit(self, invocation_record):
@@ -532,11 +559,16 @@ class BuildClient:
     Returns:
         the workunit object.
     """
-    workunit = {'invocationId': invocation_record['invocationId']}
+    if isinstance(invocation_record, dict):
+      workunit = dict(invocation_record)
+    elif hasattr(invocation_record, 'to_dict'):
+      workunit = invocation_record.to_dict()
+    else:
+      workunit = {'invocationId': invocation_record['invocationId']}
     ants_v4_helper.log_shadow_workunit_insert(workunit)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_work_unit_dict(workunit)
         v4_response = v4_client.insert_work_unit(v4_body)
         logging.info('[AnTS V4] Success inserting work unit.')
@@ -573,6 +605,32 @@ class BuildClient:
       v3_res = self.client.workunit().insert(body=workunit).execute()
       return records.WorkUnitRecord.from_v3_dict(v3_res)
 
+  def get_work_unit(self, work_unit_id: str):
+    """Get metadata for a work unit.
+
+    Args:
+        work_unit_id: The work unit ID.
+
+    Returns:
+        The work unit object record.
+    """
+    if rollout_control.write_to_ants_v4.is_enabled():
+      try:
+        v4_client = self._get_ants_v4_client()
+        v4_response = v4_client.get_work_unit(work_unit_id)
+        return records.WorkUnitRecord.from_v4_dict(v4_response)
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.error(
+            '[AnTS V4 Fallback] get_work_unit failed with %s. Falling back'
+            ' to V3.',
+            e,
+        )
+        v3_res = self.client.workunit().get(resourceId=work_unit_id).execute()
+        return records.WorkUnitRecord.from_v3_dict(v3_res)
+    else:
+      v3_res = self.client.workunit().get(resourceId=work_unit_id).execute()
+      return records.WorkUnitRecord.from_v3_dict(v3_res)
+
   def update_work_unit(self, work_unit_id, body):
     """Update a work unit record.
 
@@ -586,7 +644,7 @@ class BuildClient:
     ants_v4_helper.log_shadow_workunit_update(body)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_work_unit_dict(body)
         v4_response = v4_client.update_work_unit(work_unit_id, v4_body)
         logging.info('[AnTS V4] Success updating work unit %s.', work_unit_id)
@@ -617,6 +675,8 @@ class BuildClient:
             detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_UPDATE_WRITE,
             result=1,
         )
+        if isinstance(body, dict) and 'id' not in body:
+          body['id'] = work_unit_id
         v3_res = (
             self.client.workunit()
             .update(resourceId=work_unit_id, body=body)
@@ -624,6 +684,8 @@ class BuildClient:
         )
         return records.WorkUnitRecord.from_v3_dict(v3_res)
     else:
+      if isinstance(body, dict) and 'id' not in body:
+        body['id'] = work_unit_id
       v3_res = (
           self.client.workunit()
           .update(resourceId=work_unit_id, body=body)
@@ -643,7 +705,7 @@ class BuildClient:
     ants_v4_helper.log_shadow_testresult_insert(body)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_test_result_dict(body)
         v4_response = v4_client.insert_test_result(v4_body)
         logging.info('[AnTS V4] Success inserting test result.')
@@ -688,12 +750,19 @@ class BuildClient:
         the batch response object.
     """
     v3_list = body.get('testResults') if isinstance(body, dict) else body
+    inv_id = (
+        body.get('invocation_id') or body.get('invocationId')
+        if isinstance(body, dict)
+        else None
+    )
     ants_v4_helper.log_shadow_testresult_batchinsert(v3_list)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_batch_test_results_dict(body)
-        v4_response = v4_client.batch_insert_test_results(v4_body)
+        v4_response = v4_client.batch_insert_test_results(
+            v4_body, invocation_id=inv_id
+        )
         logging.info('[AnTS V4] Success batch inserting test results.')
         metrics.LocalDetectEvent(
             detect_type=atest_enum.DetectType.ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE,
@@ -746,7 +815,7 @@ class BuildClient:
     ants_v4_helper.log_shadow_testresult_bulkinsert(v3_list, invocation_id)
     if rollout_control.write_to_ants_v4.is_enabled():
       try:
-        v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
+        v4_client = self._get_ants_v4_client()
         v4_body = converters.to_v4_batch_test_results_dict(body)
         v4_body['invocation_id'] = invocation_id
         v4_response = v4_client.bulk_insert_test_results(v4_body)
@@ -805,9 +874,9 @@ class BuildClient:
       self,
       resource_id: str,
       invocation_id: str,
+      artifact_path: Any = None,
       work_unit_id: str | None = None,
       result_id: str | None = None,
-      artifact_path: Any = None,
       metadata: dict[str, str] | None = None,
   ):
     """Upload a test artifact using AnTS V4 GCS signed URL flow.
@@ -815,82 +884,37 @@ class BuildClient:
     Args:
         resource_id: The target artifact resource ID.
         invocation_id: The invocation ID.
+        artifact_path: Path to the artifact file.
         work_unit_id: Optional work unit ID.
         result_id: Optional result ID.
-        artifact_path: Path to the artifact file.
         metadata: Optional artifact metadata dictionary.
 
     Returns:
         The response from AnTS V4 clone_test_artifact.
-
-    Raises:
-        RuntimeError: When the upload to signed URL fails.
     """
-    v4_client = ants_v4_client.AntsV4Client(creds=self.creds)
-    upload_url_resp = v4_client.get_test_artifact_upload_url(
+    path_str = str(artifact_path) if artifact_path else ''
+    meta = dict(metadata) if metadata else {}
+    if not meta:
+      meta = {
+          'name': os.path.basename(path_str),
+          'artifactType': 'HOST_LOG',
+      }
+    if 'name' not in meta and path_str:
+      meta['name'] = os.path.basename(path_str)
+    if 'invocationId' not in meta and 'invocation_id' not in meta:
+      meta['invocationId'] = invocation_id
+    if work_unit_id and 'workUnitId' not in meta and 'work_unit_id' not in meta:
+      meta['workUnitId'] = work_unit_id
+    if 'size' not in meta and path_str and os.path.exists(path_str):
+      meta['size'] = os.path.getsize(path_str)
+
+    v4_metadata = converters.to_v4_test_artifact_dict(meta)
+    v4_client = self._get_ants_v4_client()
+    return v4_client.upload_artifact(
         resource_id=resource_id,
         invocation_id=invocation_id,
+        artifact_path=path_str,
         work_unit_id=work_unit_id,
         result_id=result_id,
-    )
-    signed_url = upload_url_resp.get('signedUrl')
-    upload_token = upload_url_resp.get('uploadToken')
-
-    if artifact_path:
-      file_path = str(artifact_path)
-      with open(file_path, 'rb') as f:
-        file_data = f.read()
-
-      headers = {'Content-Type': 'application/octet-stream'}
-      if metadata and 'contentType' in metadata:
-        headers['Content-Type'] = metadata['contentType']
-
-      http_client = httplib2.Http()
-      max_attempts = 5
-      backoff = 1.0
-      max_backoff = 32.0
-      backoff_multiplier = 2.0
-      retryable_statuses = (500, 502, 503, 504)
-
-      for attempt in range(1, max_attempts + 1):
-        try:
-          resp, content = http_client.request(
-              signed_url, method='PUT', body=file_data, headers=headers
-          )
-          if resp.status in (200, 201, 204):
-            break
-          if resp.status in retryable_statuses and attempt < max_attempts:
-            logging.warning(
-                'Upload to signed URL %s failed with retryable status %s.'
-                ' Retrying in %.1fs...',
-                signed_url,
-                resp.status,
-                backoff,
-            )
-            time.sleep(backoff)
-            backoff = min(backoff * backoff_multiplier, max_backoff)
-            continue
-          raise RuntimeError(
-              f'Upload to signed URL {signed_url} failed with status'
-              f" {resp.status}: {content.decode('utf-8') if content else ''}"
-          )
-        except (httplib2.HttpLib2Error, IOError) as e:
-          if attempt == max_attempts:
-            raise
-          logging.warning(
-              'Upload to signed URL %s failed with exception %s. Retrying in'
-              ' %.1fs...',
-              signed_url,
-              e,
-              backoff,
-          )
-          time.sleep(backoff)
-          backoff = min(backoff * backoff_multiplier, max_backoff)
-
-    clone_body = converters.to_v4_test_artifact_dict(metadata or {})
-    return v4_client.clone_test_artifact(
-        resource_id=resource_id,
-        invocation_id=invocation_id,
-        upload_token=upload_token,
-        body=clone_body,
+        metadata=v4_metadata,
     )

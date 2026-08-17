@@ -21,7 +21,9 @@
 import argparse
 import datetime
 from importlib import reload
+import json
 import os
+import pathlib
 import queue
 import signal
 import subprocess
@@ -66,6 +68,30 @@ class AtestUnittests(unittest.TestCase):
         self.assertEqual(
             bool(atest_main._missing_environment_variables()), expected
         )
+
+  @mock.patch.object(atest_main.background_upload_daemon, 'spawn_daemon')
+  @mock.patch.object(
+      atest_main.logstorage_utils, 'is_upload_enabled', return_value=True
+  )
+  @mock.patch('os.getenv')
+  def test_bypass_upload_daemon_env(
+      self, mock_getenv, _mock_upload_enabled, mock_spawn
+  ):
+    """Test that ATEST_BYPASS_UPLOAD_DAEMON=1 bypasses daemon spawn."""
+    mock_getenv.side_effect = lambda k, default=None: (
+        '1' if k == constants.ATEST_BYPASS_UPLOAD_DAEMON else default
+    )
+    main = atest_main._AtestMain(
+        ['atest', 'hello_world_test', '--request-upload-result']
+    )
+    with mock.patch.object(
+        atest_main, '_parse_args', return_value=mock.MagicMock()
+    ):
+      with mock.patch.object(atest_main, '_configure_logging'):
+        with mock.patch.object(atest_main, 'parse_steps'):
+          with mock.patch.object(atest_main.metrics, 'get_run_id'):
+            main._check_envs_and_args()
+    mock_spawn.assert_not_called()
 
   def _assert_args_in_order(self, arg_list: List[str], arg0: str, arg1: str):
     self.assertTrue(
@@ -484,9 +510,7 @@ class AtestMainUnitTests(unittest.TestCase):
   @mock.patch('atest.atest_utils.print_and_log_warning')
   def test_inject_default_args_mobly_fail_fast_warning(self, mock_log_warning):
     """Tests that fail-fast with Mobly logs a warning."""
-    mobly_tinfo = test_info.TestInfo(
-        'mobly_test', 'MoblyTestRunner', set()
-    )
+    mobly_tinfo = test_info.TestInfo('mobly_test', 'MoblyTestRunner', set())
     args = argparse.Namespace(fail_fast=True)
     atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
         [mobly_tinfo], args
@@ -1669,6 +1693,79 @@ class HasValidTestMappingArgsTest(unittest.TestCase):
         )
         # Reset mock for the next subtest
         mock_event.reset_mock()
+
+
+class UploadStateReporterTest(fake_filesystem_unittest.TestCase):
+  """Unit tests for _update_reporter_from_upload_state and related CL 4 logic."""
+
+  def setUp(self):
+    super().setUp()
+    self.setUpPyfakefs()
+    self.results_dir = pathlib.Path('/tmp/test_results_dir')
+    self.results_dir.mkdir(parents=True, exist_ok=True)
+
+  def test_update_reporter_from_upload_state_populates_reporter_url(self):
+    """Test that _update_reporter_from_upload_state sets test_result_link and is_background_upload."""
+    state_file = self.results_dir / 'atest_upload_state.json'
+    state_file.write_text(
+        json.dumps({'ants_url': 'http://ab/inv-12345'}), encoding='utf-8'
+    )
+    reporter = mock.MagicMock()
+    reporter.test_result_link = None
+    reporter.is_background_upload = False
+
+    atest_main._update_reporter_from_upload_state(
+        str(self.results_dir), reporter
+    )
+
+    self.assertEqual(reporter.test_result_link, 'http://ab/inv-12345')
+    self.assertTrue(reporter.is_background_upload)
+
+  def test_update_reporter_from_upload_state_noop_on_missing_file(self):
+    """Test that _update_reporter_from_upload_state does nothing if state file is absent."""
+    reporter = mock.MagicMock()
+    reporter.test_result_link = None
+    reporter.is_background_upload = False
+
+    atest_main._update_reporter_from_upload_state(
+        str(self.results_dir), reporter
+    )
+
+    self.assertIsNone(reporter.test_result_link)
+    self.assertFalse(reporter.is_background_upload)
+
+  def test_update_reporter_from_upload_state_noop_on_none_results_dir(self):
+    """Test that _update_reporter_from_upload_state does nothing if results_dir is None."""
+    reporter = mock.MagicMock()
+    atest_main._update_reporter_from_upload_state(None, reporter)
+    self.assertFalse(reporter.called)
+
+  def test_execution_plan_initializes_results_dir(self):
+    """Test that _TestExecutionPlan subclasses initialize results_dir properly."""
+    tm_plan = atest_main._TestMappingExecutionPlan(
+        args=atest_configs.GLOBAL_ARGS,
+        extra_args={},
+        test_infos=[],
+        test_type_to_invocations={},
+    )
+    self.assertIsNone(tm_plan.results_dir)
+
+    mod_plan = atest_main._TestModuleExecutionPlan(
+        args=atest_configs.GLOBAL_ARGS,
+        extra_args={},
+        test_infos=[],
+        test_runner_invocations=[],
+    )
+    self.assertIsNone(mod_plan.results_dir)
+
+    plan_with_dir = atest_main._TestModuleExecutionPlan(
+        args=atest_configs.GLOBAL_ARGS,
+        extra_args={},
+        test_infos=[],
+        test_runner_invocations=[],
+        results_dir=str(self.results_dir),
+    )
+    self.assertEqual(plan_with_dir.results_dir, str(self.results_dir))
 
 
 if __name__ == '__main__':

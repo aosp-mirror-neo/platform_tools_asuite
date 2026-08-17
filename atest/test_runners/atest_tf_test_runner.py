@@ -17,13 +17,11 @@
 # pylint: disable=too-many-lines
 
 from __future__ import annotations
-from __future__ import print_function
 
 from abc import ABC, abstractmethod
 import dataclasses
 import enum
 from functools import partial
-from importlib import resources
 import json
 import logging
 import os
@@ -32,7 +30,6 @@ import re
 import select
 import shutil
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -50,7 +47,6 @@ from atest.atest_enum import DetectType, ExitCode
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
 from atest.logstorage import background_uploader
-from atest.logstorage import log_uploader
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.test_finders import test_finder_utils
@@ -130,6 +126,45 @@ class TradeFedExitError(Error):
     if 0 < exit_code < len(_TF_EXIT_CODE):
       return atest_utils.mark_red(_TF_EXIT_CODE[exit_code])
     return 'Unknown exit status'
+
+
+class DaemonClient:
+  """Manages TCP socket connection and streaming to BackgroundUploadDaemon."""
+
+  def __init__(self, port: int | None):
+    self._socket: socket.socket | None = None
+    if port:
+      try:
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._socket.connect(('127.0.0.1', int(port)))
+        logging.debug(
+            'Connected Atest tee socket to BackgroundUploadDaemon on port %s',
+            port,
+        )
+      except OSError as e:
+        logging.debug(
+            'Failed to connect to BackgroundUploadDaemon on port %s: %s',
+            port,
+            e,
+        )
+        self._socket = None
+
+  def send_event(self, data: bytes) -> None:
+    if self._socket:
+      try:
+        self._socket.sendall(data)
+      except OSError as e:
+        logging.debug('Failed to send event to daemon tee socket: %s', e)
+        self.close()
+
+  def close(self) -> None:
+    if self._socket:
+      try:
+        self._socket.close()
+      except Exception:
+        pass
+      finally:
+        self._socket = None
 
 
 class AtestTradefedTestRunner(trb.TestRunnerBase):
@@ -364,17 +399,19 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       perf_mode.set_invocation_properties(invocation_properties)
 
     creds, inv = None, None
-    if logstorage_utils.is_upload_enabled(extra_args):
-      # Start upload flow early to ensure
-      # INVOCATION_ID is set for generate_run_commands.
-      self._start_upload_flow_thread(extra_args, invocation_properties)
-      creds, inv = self._get_upload_flow_result(extra_args, block=True)
-      metrics.LocalDetectEvent(
-          detect_type=DetectType.UPLOAD_FLOW_MS,
-          result=int((time.time() - upload_start) * 1000),
-      )
-    elif logstorage_utils.is_background_upload_enabled(extra_args):
-      self._start_upload_flow_thread(extra_args, invocation_properties)
+    daemon_port = extra_args.get(constants.BACKGROUND_UPLOAD_DAEMON_PORT)
+    if not daemon_port:
+      if logstorage_utils.is_upload_enabled(extra_args):
+        # Start upload flow early to ensure
+        # INVOCATION_ID is set for generate_run_commands.
+        self._start_upload_flow_thread(extra_args, invocation_properties)
+        creds, inv = self._get_upload_flow_result(extra_args, block=True)
+        metrics.LocalDetectEvent(
+            detect_type=DetectType.UPLOAD_FLOW_MS,
+            result=int((time.time() - upload_start) * 1000),
+        )
+      elif logstorage_utils.is_background_upload_enabled(extra_args):
+        self._start_upload_flow_thread(extra_args, invocation_properties)
 
     try:
       verify_key = atest_utils.get_verify_key(
@@ -415,7 +452,9 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         finally:
           logging.disable(logging.NOTSET)
 
-      if logstorage_utils.is_background_upload_enabled(extra_args):
+      if not daemon_port and logstorage_utils.is_background_upload_enabled(
+          extra_args
+      ):
         _, inv = self._get_upload_flow_result(extra_args, block=False)
         if inv:
           reporter.test_result_link = (
@@ -562,93 +601,104 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     event_handlers = {}
     data_map = {}
     inv_socket = None
-    while inputs:
-      try:
-        readable, _, _ = select.select(inputs, [], [], SELECT_TIMEOUT)
-        for socket_object in readable:
-          if socket_object is server:
-            conn, addr = socket_object.accept()
-            logging.debug('Accepted connection from %s', addr)
-            conn.setblocking(False)
-            inputs.append(conn)
-            data_map[conn] = ''
-            # The First connection should be invocation
-            # level reporter.
-            if not inv_socket:
-              inv_socket = conn
-          else:
-            # Count invocation level reporter events
-            # without showing real-time information.
-            if inv_socket == socket_object:
-              reporter.silent = True
-              event_handler = event_handlers.setdefault(
-                  socket_object,
-                  EventHandler(
-                      reporter,
-                      self.NAME,
-                      local_logger=local_logger,
-                      is_primary=True,
-                  ),
-              )
-            else:
-              event_handler = event_handlers.setdefault(
-                  socket_object,
-                  EventHandler(
-                      result_reporter.ResultReporter(
-                          collect_only=extra_args.get(
-                              constants.COLLECT_TESTS_ONLY
-                          ),
-                          class_level_report=self._class_level_report,
-                          runner_errors_as_warnings=self._smart_test_selection,
-                      ),
-                      self.NAME,
-                      local_logger=local_logger,
-                      is_primary=False,
-                  ),
-              )
-            recv_data = self._process_connection(
-                data_map, socket_object, event_handler
-            )
-            if not recv_data:
-              inputs.remove(socket_object)
-              socket_object.close()
-      finally:
-        # Subprocess ended and all socket clients were closed.
-        if tf_subproc.poll() is not None and len(inputs) == 1:
-          inputs.pop().close()
-          if not reporter.all_test_results:
-            module_started = any(
-                h.state.get('current_group') for h in event_handlers.values()
-            )
-            if atest_configs.GLOBAL_ARGS.user_type and not module_started:
-              atest_utils.colorful_print(
-                  "The test module doesn't support "
-                  f"'{atest_configs.GLOBAL_ARGS.user_type}' "
-                  'user type, please check test config.',
-                  constants.RED,
-              )
-            atest_utils.colorful_print(
-                r'No test results available from TradeFed. This is possibly'
-                r' due to no tests matching the current test filters,'
-                r' a misconfigured AndroidTest.xml, or an internal crash from'
-                r' the TradeFed process. Test Logs are saved in '
-                f'{reporter.log_path}.',
-                constants.RED,
-                constants.WHITE,
-            )
-            metrics.LocalDetectEvent(
-                detect_type=DetectType.HAS_NO_TEST_RUN_ISSUE,
-                result=1,
-            )
-          if not data_map:
-            metrics.LocalDetectEvent(
-                detect_type=DetectType.TF_EXIT_CODE,
-                result=tf_subproc.returncode,
-            )
-            raise TradeFedExitError(tf_subproc.returncode)
-          self._handle_log_associations(event_handlers)
 
-  def _process_connection(self, data_map, conn, event_handler):
+    daemon_port = extra_args.get(constants.BACKGROUND_UPLOAD_DAEMON_PORT)
+    daemon_client = DaemonClient(daemon_port)
+    try:
+      while inputs:
+        try:
+          readable, _, _ = select.select(inputs, [], [], SELECT_TIMEOUT)
+          for socket_object in readable:
+            if socket_object is server:
+              conn, addr = socket_object.accept()
+              logging.debug('Accepted connection from %s', addr)
+              conn.setblocking(False)
+              inputs.append(conn)
+              data_map[conn] = ''
+              # The First connection should be invocation
+              # level reporter.
+              if not inv_socket:
+                inv_socket = conn
+            else:
+              # Count invocation level reporter events
+              # without showing real-time information.
+              if inv_socket == socket_object:
+                reporter.silent = True
+                event_handler = event_handlers.setdefault(
+                    socket_object,
+                    EventHandler(
+                        reporter,
+                        self.NAME,
+                        local_logger=local_logger,
+                        is_primary=True,
+                    ),
+                )
+              else:
+                event_handler = event_handlers.setdefault(
+                    socket_object,
+                    EventHandler(
+                        result_reporter.ResultReporter(
+                            collect_only=extra_args.get(
+                                constants.COLLECT_TESTS_ONLY
+                            ),
+                            class_level_report=self._class_level_report,
+                            runner_errors_as_warnings=self._smart_test_selection,
+                        ),
+                        self.NAME,
+                        local_logger=local_logger,
+                        is_primary=False,
+                    ),
+                )
+              recv_data = self._process_connection(
+                  data_map,
+                  socket_object,
+                  event_handler,
+                  daemon_client=daemon_client,
+              )
+              if not recv_data:
+                inputs.remove(socket_object)
+                socket_object.close()
+        finally:
+          # Subprocess ended and all socket clients were closed.
+          if tf_subproc.poll() is not None and len(inputs) == 1:
+            inputs.pop().close()
+            if not reporter.all_test_results:
+              module_started = any(
+                  h.state.get('current_group') for h in event_handlers.values()
+              )
+              if atest_configs.GLOBAL_ARGS.user_type and not module_started:
+                atest_utils.colorful_print(
+                    "The test module doesn't support "
+                    f"'{atest_configs.GLOBAL_ARGS.user_type}' "
+                    'user type, please check test config.',
+                    constants.RED,
+                )
+              atest_utils.colorful_print(
+                  r'No test results available from TradeFed. This is possibly'
+                  r' due to no tests matching the current test filters,'
+                  r' a misconfigured AndroidTest.xml, or an internal crash from'
+                  r' the TradeFed process. Test Logs are saved in '
+                  f'{reporter.log_path}.',
+                  constants.RED,
+                  constants.WHITE,
+              )
+              metrics.LocalDetectEvent(
+                  detect_type=DetectType.HAS_NO_TEST_RUN_ISSUE,
+                  result=1,
+              )
+            if not data_map:
+              metrics.LocalDetectEvent(
+                  detect_type=DetectType.TF_EXIT_CODE,
+                  result=tf_subproc.returncode,
+              )
+              raise TradeFedExitError(tf_subproc.returncode)
+            self._handle_log_associations(event_handlers)
+    finally:
+      daemon_client.close()
+
+  def _process_connection(
+      self, data_map, conn, event_handler, daemon_client=None
+  ):
     """Process a socket connection between TF and ATest.
 
     Expect data of form EVENT_NAME {JSON_DATA}.  Multiple events will be
@@ -661,6 +711,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         data_map: The data map of all connections.
         conn: Socket connection.
         event_handler: EventHandler object.
+        daemon_client: Optional DaemonClient instance holding connection to
+          BackgroundUploadDaemon.
 
     Returns:
         True if conn.recv() has data , False otherwise.
@@ -684,6 +736,11 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           break
         event_name = match.group('event_name')
         event_handler.process_event(event_name, event_data)
+        if daemon_client:
+          line_to_send = f'{event_name} {json.dumps(event_data)}\n'.encode(
+              'utf-8'
+          )
+          daemon_client.send_event(line_to_send)
         data_map[conn] = data_map[conn][match.end() :]
     return bool(data)
 
@@ -695,7 +752,8 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
     server.bind((SOCKET_HOST, 0))
     server.listen(SOCKET_QUEUE_MAX)
     server.settimeout(POLL_FREQ_SECS)
-    logging.debug('Socket server started on port %s', server.getsockname()[1])
+    ui_port = server.getsockname()[1]
+    logging.debug('Socket server started on port %s', ui_port)
     return server
 
   def generate_env_vars(self, extra_args):
@@ -1528,7 +1586,7 @@ def generate_annotation_filter_args(
 
 def extra_args_to_tf_args(
     extra_args: Dict[str, Any], mod_info: module_info.ModuleInfo = None
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[List[Any], List[Any]]:
   """Convert the extra args into atest_tf_test_runner supported args.
 
   Args:
@@ -1685,6 +1743,7 @@ def extra_args_to_tf_args(
         constants.SMART_TEST_SELECTION,
         constants.CLASS_LEVEL_REPORT,
         constants.SKIP_BUILDING_TEST,
+        constants.BACKGROUND_UPLOAD_DAEMON_PORT,
     ):
       continue
     unsupported_args.append(arg)
