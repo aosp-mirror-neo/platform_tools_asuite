@@ -33,6 +33,7 @@ import dataclasses
 import enum
 import functools
 import itertools
+import json
 import logging
 import multiprocessing
 import os
@@ -70,6 +71,8 @@ from atest.atest_enum import ModuleInfoAutoRebuildTriggerStat
 from atest.atest_execution_info import create_symlink_to_result
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
+from atest.logstorage import background_upload_daemon
+from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.metrics import metrics_base
 from atest.metrics import metrics_utils
@@ -359,6 +362,10 @@ def get_extra_args(args) -> dict[str, str]:
       for arg_name, const_name in _ARG_TO_CONST_MAP.items()
       if (arg_value := getattr(args, arg_name, None))
   })
+  if getattr(args, 'background_upload_daemon_port', None):
+    extra_args[constants.BACKGROUND_UPLOAD_DAEMON_PORT] = (
+        args.background_upload_daemon_port
+    )
   return extra_args
 
 
@@ -656,6 +663,22 @@ def _save_launch_target_info():
     logging.debug('Failed to save target file: %s', e)
 
 
+def _update_reporter_from_upload_state(results_dir, reporter):
+  """Update reporter test_result_link from atest_upload_state.json if available."""
+  if not results_dir or not reporter:
+    return
+  state_file = pathlib.Path(results_dir) / 'atest_upload_state.json'
+  if state_file.exists():
+    try:
+      state_data = json.loads(state_file.read_text(encoding='utf-8'))
+      ants_url = state_data.get('ants_url')
+      if ants_url:
+        reporter.test_result_link = ants_url
+        reporter.is_background_upload = True
+    except Exception as e:
+      logging.debug('Failed to read atest_upload_state.json: %s', e)
+
+
 class _AtestMain:
   """Entry point of atest script."""
 
@@ -688,6 +711,7 @@ class _AtestMain:
     self._early_check_queue: multiprocessing.Queue = None
     self._early_check_proc: multiprocessing.Process = None
     self._early_check_error: int | None = None
+    self._background_upload_daemon_port: int | None = None
 
   def run(self):
     self._results_dir = make_test_run_dir()
@@ -725,6 +749,20 @@ class _AtestMain:
     self._args = _parse_args(final_args)
     atest_configs.GLOBAL_ARGS = self._args
     _configure_logging(self._results_dir)
+
+    if (
+        logstorage_utils.is_upload_enabled(get_extra_args(self._args))
+        and os.getenv(constants.ATEST_BYPASS_UPLOAD_DAEMON) != '1'
+    ):
+      self._background_upload_daemon_port = (
+          background_upload_daemon.spawn_daemon(
+              metrics.get_run_id(), self._results_dir
+          )
+      )
+      if self._background_upload_daemon_port:
+        self._args.background_upload_daemon_port = (
+            self._background_upload_daemon_port
+        )
 
     logging.debug(
         'Start of atest run. sys.argv: %s, final_args: %s',
@@ -766,6 +804,12 @@ class _AtestMain:
       if exit_code not in EXIT_CODES_BEFORE_TEST:
         metrics.LocalDetectEvent(
             detect_type=DetectType.BUG_DETECTED, result=detector.caught_result
+        )
+
+      if atest_execution_info.AtestExecutionInfo.result_reporters:
+        _update_reporter_from_upload_state(
+            self._results_dir,
+            atest_execution_info.AtestExecutionInfo.result_reporters[-1],
         )
 
     self._banner_printer.print()
@@ -1668,10 +1712,12 @@ class _TestExecutionPlan(abc.ABC):
       args: argparse.Namespace,
       extra_args: dict[str, Any],
       test_infos: list[test_info.TestInfo],
+      results_dir: str | None = None,
   ):
     self._args = args
     self._extra_args = extra_args
     self._test_infos = test_infos
+    self.results_dir = results_dir
 
   @property
   def extra_args(self) -> dict[str, Any]:
@@ -1699,8 +1745,9 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
       extra_args: dict[str, Any],
       test_infos: list[test_info.TestInfo],
       test_type_to_invocations: dict[str, list[TestRunnerInvocation]],
+      results_dir: str | None = None,
   ):
-    super().__init__(args, extra_args, test_infos)
+    super().__init__(args, extra_args, test_infos, results_dir=results_dir)
     self._test_type_to_invocations = test_type_to_invocations
 
   @staticmethod
@@ -1780,6 +1827,7 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
         extra_args=extra_args,
         test_infos=test_infos,
         test_type_to_invocations=test_type_to_invocations,
+        results_dir=results_dir,
     )
 
   def requires_device_update(self) -> bool:
@@ -1849,6 +1897,8 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
       atest_utils.colorful_print(
           f'\nResults from {test_type}:', constants.MAGENTA
       )
+      if self.results_dir:
+        _update_reporter_from_upload_state(self.results_dir, reporter)
       result = tests_exit_code | reporter.print_summary()
       if result:
         failed_tests.append(test_type)
@@ -1875,8 +1925,9 @@ class _TestModuleExecutionPlan(_TestExecutionPlan):
       extra_args: dict[str, Any],
       test_infos: list[test_info.TestInfo],
       test_runner_invocations: list[TestRunnerInvocation],
+      results_dir: str | None = None,
   ):
-    super().__init__(args, extra_args, test_infos)
+    super().__init__(args, extra_args, test_infos, results_dir=results_dir)
     self._test_runner_invocations = test_runner_invocations
 
   @staticmethod
@@ -1919,6 +1970,7 @@ class _TestModuleExecutionPlan(_TestExecutionPlan):
         extra_args=extra_args,
         test_infos=test_infos,
         test_runner_invocations=invocations,
+        results_dir=results_dir,
     )
 
   def requires_device_update(self) -> bool:
@@ -1980,6 +2032,8 @@ class _TestModuleExecutionPlan(_TestExecutionPlan):
         break
 
     atest_execution_info.AtestExecutionInfo.result_reporters.append(reporter)
+    if self.results_dir:
+      _update_reporter_from_upload_state(self.results_dir, reporter)
     return reporter.print_summary() | exit_code
 
 

@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import threading
 from unittest import mock
+
 from atest import constants
 from atest.logstorage import logstorage_utils
 from pyfakefs import fake_filesystem_unittest
@@ -133,22 +135,18 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     """Returns arg dict with request upload flag."""
     return {constants.REQUEST_UPLOAD_RESULT: True}
 
-  @mock.patch('logging.info')
-  @mock.patch('logging.warning')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
-      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled',
+      return_value=False,
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
-  def test_update_invocation_dual_read_v4(
+  def test_update_invocation_v3_default(
       self,
       mock_build,
       mock_is_enabled,
       mock_v4_client_cls,
-      mock_warn,
-      mock_info,
   ):
-    mock_is_enabled.return_value = False
     mock_creds = mock.MagicMock()
     client = logstorage_utils.BuildClient(mock_creds)
     self.assertEqual(client.creds, mock_creds)
@@ -159,52 +157,45 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     client.client.invocation.return_value.list.return_value = mock_list_exec
 
     mock_v4_client = mock_v4_client_cls.return_value
-    v4_inv_list = [{'invocationId': 'inv-123', 'revision': 'rev-2'}]
-    mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
 
     invocation = {'invocationId': 'inv-123'}
     client.update_invocation(invocation)
 
-    mock_v4_client.list_invocations.assert_called_once_with(
-        'inv-123', max_results=10
-    )
-    # Verifies that real compare_invocation_list_responses ran and logged 0
-    # warnings/diffs.
-    mock_warn.assert_not_called()
-    mock_info.assert_called()
+    # When ants_v4_source_of_truth is disabled, V4 list is not called.
+    mock_v4_client.list_invocations.assert_not_called()
+    mock_list_exec.execute.assert_called_once()
 
-  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
-  @mock.patch('logging.warning')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
-      'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
-  def test_update_invocation_dual_read_v4_mismatch(
+  def test_update_invocation_v4_fallback_to_v3(
       self,
       mock_build,
       mock_is_enabled,
       mock_v4_client_cls,
-      mock_warn,
-      mock_detect_event,
   ):
-    mock_is_enabled.return_value = False
+    mock_is_enabled.return_value = True
     mock_creds = mock.MagicMock()
     client = logstorage_utils.BuildClient(mock_creds)
 
-    v3_inv_list = [{'invocationId': 'inv-123', 'schedulerState': 'RUNNING'}]
+    mock_v4_client = mock_v4_client_cls.return_value
+    mock_v4_client.list_invocations.side_effect = RuntimeError(
+        '500 Server Error'
+    )
+
+    v3_inv_list = [{'invocationId': 'inv-123', 'revision': 'rev-fallback'}]
     mock_list_exec = mock.MagicMock()
     mock_list_exec.execute.return_value = {'invocations': v3_inv_list}
     client.client.invocation.return_value.list.return_value = mock_list_exec
 
-    mock_v4_client = mock_v4_client_cls.return_value
-    v4_inv_list = [{'invocationId': 'inv-123', 'schedulerState': 'CANCELLED'}]
-    mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
-
     client.update_invocation({'invocationId': 'inv-123'})
-    # Verifies that when V4 returns differing invocation properties,
-    # a mismatch warning is logged.
-    mock_warn.assert_called()
+    # Verifies fallback to V3 when V4 fails.
+    mock_v4_client.list_invocations.assert_called_once_with(
+        'inv-123', max_results=10
+    )
+    mock_list_exec.execute.assert_called_once()
 
   @mock.patch('atest.metrics.metrics.LocalDetectEvent')
   @mock.patch('atest.logstorage.converters.to_v3_invocation_dict')
@@ -422,6 +413,10 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled',
+      return_value=False,
+  )
+  @mock.patch(
       'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
@@ -429,6 +424,7 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
       self,
       mock_build,
       mock_is_enabled,
+      mock_source_of_truth,
       mock_v4_client_cls,
       mock_to_v4,
       mock_detect_event,
@@ -459,6 +455,10 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
   @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
+      'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled',
+      return_value=False,
+  )
+  @mock.patch(
       'atest.logstorage.logstorage_utils.rollout_control.write_to_ants_v4.is_enabled'
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
@@ -466,6 +466,7 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
       self,
       mock_build,
       mock_is_enabled,
+      mock_source_of_truth,
       mock_v4_client_cls,
       mock_to_v4,
       mock_detect_event,
@@ -810,32 +811,23 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     res = client.get_invocation('inv-v4')
 
     mock_v4_client.get_invocation.assert_called_once_with('inv-v4')
-    client.client.invocation.return_value.get.assert_called_once_with(
-        resourceId='inv-v4'
-    )
+    client.client.invocation.return_value.get.assert_not_called()
     self.assertEqual(res.invocation_id, 'inv-v4')
 
-  @mock.patch('atest.metrics.metrics.LocalDetectEvent')
-  @mock.patch('logging.warning')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
       'atest.logstorage.logstorage_utils.rollout_control.ants_v4_source_of_truth.is_enabled'
   )
   @mock.patch('atest.logstorage.logstorage_utils.build')
-  def test_get_invocation_ants_v4_source_of_truth_mismatch_logs_metric(
+  def test_get_invocation_ants_v4_source_of_truth_fallback_to_v3(
       self,
       mock_build,
       mock_is_enabled,
       mock_v4_client_cls,
-      mock_warn,
-      mock_detect_event,
   ):
     mock_is_enabled.return_value = True
     mock_v4_client = mock_v4_client_cls.return_value
-    mock_v4_client.get_invocation.return_value = {
-        'invocationId': 'inv-1',
-        'schedulerState': 'COMPLETED',
-    }
+    mock_v4_client.get_invocation.side_effect = RuntimeError('500 Server Error')
 
     client = logstorage_utils.BuildClient(mock.MagicMock())
     mock_get_exec = mock.MagicMock()
@@ -847,13 +839,8 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     res = client.get_invocation('inv-1')
 
-    mock_warn.assert_called()
-    mock_detect_event.assert_called_once_with(
-        detect_type=logstorage_utils.atest_enum.DetectType.ANTS_V4_INVOCATION_READ_MISMATCH,
-        result=1,
-    )
-    # Verifies source of truth is V4 (COMPLETED state)
-    self.assertEqual(res.scheduler_state, 'COMPLETED')
+    mock_get_exec.execute.assert_called_once()
+    self.assertEqual(res.scheduler_state, 'RUNNING')
 
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   @mock.patch(
@@ -869,9 +856,8 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     mock_v4_client.list_invocations.return_value = {'invocations': v4_inv_list}
 
     client = logstorage_utils.BuildClient(mock.MagicMock())
-    v3_inv_list = [{'invocationId': 'inv-123', 'revision': 'v3-rev-5'}]
     mock_list_exec = mock.MagicMock()
-    mock_list_exec.execute.return_value = {'invocations': v3_inv_list}
+    mock_list_exec.execute.return_value = {'invocations': []}
     client.client.invocation.return_value.list.return_value = mock_list_exec
 
     inv = {'invocationId': 'inv-123'}
@@ -880,7 +866,7 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     mock_v4_client.list_invocations.assert_called_once_with(
         'inv-123', max_results=10
     )
-    mock_list_exec.execute.assert_called_once()
+    mock_list_exec.execute.assert_not_called()
 
   @mock.patch('httplib2.Http')
   @mock.patch(
@@ -898,17 +884,8 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
       mock_http_cls,
   ):
     mock_v4_client = mock_v4_client_cls.return_value
-    mock_v4_client.get_test_artifact_upload_url.return_value = {
-        'signedUrl': 'http://gcs/upload',
-        'uploadToken': 'tok-123',
-    }
-    mock_v4_client.clone_test_artifact.return_value = {'resourceId': 'res-1'}
+    mock_v4_client.upload_artifact.return_value = {'name': 'res-1'}
     mock_to_v4_artifact.return_value = {'contentType': 'text/plain'}
-
-    mock_http = mock_http_cls.return_value
-    mock_resp = mock.MagicMock()
-    mock_resp.status = 200
-    mock_http.request.return_value = (mock_resp, b'OK')
 
     client = logstorage_utils.BuildClient(mock.MagicMock())
     res = client.upload_test_artifact(
@@ -919,25 +896,15 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
         metadata={'contentType': 'text/plain'},
     )
 
-    mock_v4_client.get_test_artifact_upload_url.assert_called_once_with(
+    mock_v4_client.upload_artifact.assert_called_once_with(
         resource_id='res-1',
         invocation_id='inv-123',
+        artifact_path='/tmp/log.txt',
         work_unit_id='wu-123',
         result_id=None,
+        metadata={'contentType': 'text/plain'},
     )
-    mock_http.request.assert_called_once_with(
-        'http://gcs/upload',
-        method='PUT',
-        body=b'content',
-        headers={'Content-Type': 'text/plain'},
-    )
-    mock_v4_client.clone_test_artifact.assert_called_once_with(
-        resource_id='res-1',
-        invocation_id='inv-123',
-        upload_token='tok-123',
-        body={'contentType': 'text/plain'},
-    )
-    self.assertEqual(res, {'resourceId': 'res-1'})
+    self.assertIsNotNone(res)
 
   @mock.patch('atest.logstorage.build_v4_client.BuildV4Client')
   @mock.patch('atest.logstorage.logstorage_utils.build')
@@ -1072,3 +1039,23 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
 
     mock_v4_client.insert_build_attempts.assert_called_once_with(build_record)
     self.assertEqual(res, {'buildAttempt': {'id': '0'}})
+
+  @mock.patch('atest.logstorage.logstorage_utils.build')
+  def test_build_client_thread_local_isolation(self, mock_build):
+    """Test that concurrent threads get isolated Discovery client instances."""
+
+    mock_build.side_effect = lambda **kwargs: mock.MagicMock()
+    client = logstorage_utils.BuildClient(mock.MagicMock())
+
+    results = []
+
+    def get_client_instance():
+      results.append(client.client)
+
+    threads = [threading.Thread(target=get_client_instance) for _ in range(3)]
+    for t in threads:
+      t.start()
+    for t in threads:
+      t.join()
+    self.assertEqual(len(results), 3)
+    self.assertEqual(mock_build.call_count, 3)

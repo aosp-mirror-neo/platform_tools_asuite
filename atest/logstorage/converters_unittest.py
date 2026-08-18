@@ -88,6 +88,27 @@ class ConvertersTest(unittest.TestCase):
     self.assertEqual(v4_proto.type, 'TF_MODULE')
     self.assertEqual(v4_proto.state, ants_common_pb2.COMPLETED)
 
+  def test_convert_work_unit_with_debug_info(self):
+    v3_wu = {
+        'id': 'wu-123',
+        'invocationId': 'inv-123',
+        'type': 'TF_TEST_RUN',
+        'state': 'ERROR',
+        'debugInfo': {
+            'errorMessage': 'Test run incomplete',
+            'trace': 'Test run incomplete. Expected 142 tests, received 65',
+        },
+    }
+
+    v4_proto = converters.to_v4_work_unit(v3_wu)
+
+    self.assertEqual(v4_proto.state, ants_common_pb2.ERROR)
+    self.assertEqual(v4_proto.debug_info.error_message, 'Test run incomplete')
+    self.assertEqual(
+        v4_proto.debug_info.trace,
+        'Test run incomplete. Expected 142 tests, received 65',
+    )
+
   def test_convert_test_result(self):
     v3_tr = {
         'invocationId': 'inv-123',
@@ -170,6 +191,80 @@ class ConvertersTest(unittest.TestCase):
     v3_normalized = converters.to_v3_work_unit_dict(v4_dict_snake)
     self.assertEqual(v3_normalized.get('invocationId'), 'inv-123')
     self.assertEqual(v3_normalized.get('parentId'), 'p-123')
+
+  def test_to_v4_work_unit_preserves_revision(self):
+    v3_wu = {
+        'id': 'wu-123',
+        'invocationId': 'inv-123',
+        'revision': 'rev-token-999',
+        'state': 'COMPLETED',
+    }
+    v4_dict = converters.to_v4_work_unit_dict(v3_wu)
+    self.assertEqual(v4_dict.get('revision'), 'rev-token-999')
+
+  def test_to_v4_batch_test_results_dict_with_wrapped_entries(self):
+    batch = [{
+        'token': '0',
+        'testResult': {
+            'invocationId': 'inv-123',
+            'workUnitId': 'wu-123',
+            'testStatus': 'pass',
+        },
+    }]
+    res = converters.to_v4_batch_test_results_dict({'testResults': batch})
+    self.assertEqual(len(res['testResults']), 1)
+    self.assertEqual(res['testResults'][0]['token'], '0')
+    self.assertIn('testResult', res['testResults'][0])
+    self.assertEqual(
+        res['testResults'][0]['testResult'].get('invocationId'), 'inv-123'
+    )
+
+  def test_to_v4_batch_test_results_dict_with_unwrapped_entries(self):
+    batch = [{
+        'invocationId': 'inv-123',
+        'workUnitId': 'wu-123',
+        'testStatus': 'pass',
+    }]
+    res = converters.to_v4_batch_test_results_dict(batch)
+    self.assertEqual(len(res['testResults']), 1)
+    self.assertEqual(res['testResults'][0]['token'], '0')
+    self.assertIn('testResult', res['testResults'][0])
+    self.assertEqual(
+        res['testResults'][0]['testResult'].get('invocationId'), 'inv-123'
+    )
+
+  def test_to_v4_test_result_with_wrapped_dict(self):
+    wrapped_tr = {
+        'token': '0',
+        'testResult': {
+            'invocationId': 'inv-123',
+            'workUnitId': 'wu-123',
+            'testStatus': 'pass',
+        },
+    }
+    proto = converters.to_v4_test_result(wrapped_tr)
+    self.assertEqual(proto.invocation_id, 'inv-123')
+
+  def test_to_v4_test_artifact_populates_metadata_fields(self):
+    v3_meta = {
+        'name': 'test.log',
+        'artifactType': 'HOST_LOG',
+        'contentType': 'text/plain',
+        'invocationId': 'inv-123',
+        'workUnitId': 'wu-456',
+        'size': 1024,
+    }
+    proto = converters.to_v4_test_artifact(v3_meta)
+    self.assertEqual(proto.name, 'test.log')
+    self.assertEqual(proto.artifact_type, 'HOST_LOG')
+    self.assertEqual(proto.content_type, 'text/plain')
+    self.assertEqual(proto.invocation_id, 'inv-123')
+    self.assertEqual(proto.work_unit_id, 'wu-456')
+    self.assertEqual(proto.size, 1024)
+
+    v4_dict = converters.to_v4_test_artifact_dict(v3_meta)
+    self.assertEqual(v4_dict.get('name'), 'test.log')
+    self.assertEqual(v4_dict.get('artifactType'), 'HOST_LOG')
 
 
 if __name__ == '__main__':

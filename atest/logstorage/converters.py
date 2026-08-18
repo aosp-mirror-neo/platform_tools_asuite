@@ -99,6 +99,8 @@ def to_v4_work_unit(v3_dict):
   proto.parent_id = str(v3_dict.get('parentId') or '')
   proto.name = str(v3_dict.get('description') or v3_dict.get('name') or '')
   proto.type = str(v3_dict.get('type') or '')
+  if 'revision' in v3_dict and v3_dict['revision']:
+    proto.revision = str(v3_dict['revision'])
 
   state_str = str(
       v3_dict.get('schedulerState') or v3_dict.get('state') or ''
@@ -118,6 +120,17 @@ def to_v4_work_unit(v3_dict):
   elif state_str == 'SKIPPED':
     proto.state = ants_common_pb2.SKIPPED
 
+  if 'debugInfo' in v3_dict and v3_dict['debugInfo']:
+    di = v3_dict['debugInfo']
+    proto.debug_info.error_message = str(di.get('errorMessage') or '')
+    proto.debug_info.trace = str(di.get('trace') or '')
+  elif 'debug_info' in v3_dict and v3_dict['debug_info']:
+    di = v3_dict['debug_info']
+    proto.debug_info.error_message = str(
+        di.get('error_message') or di.get('errorMessage') or ''
+    )
+    proto.debug_info.trace = str(di.get('trace') or '')
+
   for prop in v3_dict.get('properties', []):
     p = proto.properties.add()
     p.name = str(prop.get('name') or prop.get('key') or '')
@@ -128,6 +141,11 @@ def to_v4_work_unit(v3_dict):
 
 def to_v4_test_result(v3_dict):
   """Convert V3 test result dictionary to V4 TestResult proto message."""
+  if isinstance(v3_dict, dict):
+    if 'testResult' in v3_dict and isinstance(v3_dict['testResult'], dict):
+      v3_dict = v3_dict['testResult']
+    elif 'test_result' in v3_dict and isinstance(v3_dict['test_result'], dict):
+      v3_dict = v3_dict['test_result']
   proto = test_result_pb2.TestResult()
   proto.invocation_id = str(v3_dict.get('invocationId') or '')
   proto.work_unit_id = str(v3_dict.get('workUnitId') or '')
@@ -249,19 +267,69 @@ def to_v4_batch_test_results_dict(
   if isinstance(v3_payload, list):
     v3_list = v3_payload
   elif isinstance(v3_payload, dict):
-    v3_list = (
-        v3_payload.get('testResults') or v3_payload.get('test_results') or []
+    body = (
+        v3_payload.get('body')
+        if isinstance(v3_payload.get('body'), dict)
+        else v3_payload
     )
+    v3_list = body.get('testResults') or body.get('test_results') or []
   else:
     v3_list = []
 
-  v4_list = [to_v4_test_result_dict(tr) for tr in v3_list]
-  return {'testResults': v4_list}
+  v4_entries = []
+  for i, item in enumerate(v3_list):
+    if isinstance(item, dict) and (
+        'testResult' in item or 'test_result' in item
+    ):
+      tr = item.get('testResult') or item.get('test_result')
+      token = item.get('token')
+      v4_entries.append({
+          'token': str(token) if token is not None else str(i),
+          'testResult': to_v4_test_result_dict(tr),
+      })
+    else:
+      v4_entries.append({
+          'token': str(i),
+          'testResult': to_v4_test_result_dict(item),
+      })
+  res = {'testResults': v4_entries}
+  if isinstance(v3_payload, dict):
+    body = (
+        v3_payload.get('body')
+        if isinstance(v3_payload.get('body'), dict)
+        else v3_payload
+    )
+    inv_id = (
+        body.get('invocation_id')
+        or body.get('invocationId')
+        or v3_payload.get('invocation_id')
+        or v3_payload.get('invocationId')
+    )
+    if inv_id:
+      res['invocation_id'] = inv_id
+      res['invocationId'] = inv_id
+  return res
 
 
 def to_v4_test_artifact(v3_dict):
   """Convert V3 test artifact metadata to V4 BuildArtifactMetadata proto."""
   proto = test_artifact_pb2.BuildArtifactMetadata()
+  name = str(
+      v3_dict.get('name')
+      or v3_dict.get('resource_id')
+      or v3_dict.get('resourceId')
+      or ''
+  )
+  if name:
+    proto.name = name
+
+  size = v3_dict.get('size')
+  if size is not None:
+    try:
+      proto.size = int(size)
+    except (ValueError, TypeError):
+      pass
+
   artifact_type = str(
       v3_dict.get('artifactType') or v3_dict.get('artifact_type') or ''
   )
@@ -273,6 +341,25 @@ def to_v4_test_artifact(v3_dict):
   )
   if content_type:
     proto.content_type = content_type
+
+  inv_id = str(
+      v3_dict.get('invocationId') or v3_dict.get('invocation_id') or ''
+  )
+  if inv_id:
+    proto.invocation_id = inv_id
+
+  wu_id = str(v3_dict.get('workUnitId') or v3_dict.get('work_unit_id') or '')
+  if wu_id:
+    proto.work_unit_id = wu_id
+
+  res_id = str(
+      v3_dict.get('testResultId')
+      or v3_dict.get('test_result_id')
+      or v3_dict.get('result_id')
+      or ''
+  )
+  if res_id:
+    proto.test_result_id = res_id
 
   return proto
 
