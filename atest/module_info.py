@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import collections
+import functools
 import json
 import logging
 import os
@@ -29,7 +30,7 @@ import sqlite3
 import sys
 import tempfile
 import time
-from typing import Any, Callable, Dict, List, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Set, Tuple
 
 from atest import atest_utils
 from atest import constants
@@ -553,7 +554,7 @@ class ModuleInfo:
     Returns:
         True if it exists in mod_info, False otherwise.
     """
-    if not isinstance(mod_info, dict):
+    if not isinstance(mod_info, (dict, collections.abc.Mapping)):
       return False
     return suite in mod_info.get(constants.MODULE_COMPATIBILITY_SUITES, [])
 
@@ -1581,6 +1582,53 @@ def _index_testable_modules(contents: Any, index_path: Path):
       os.remove(cache.name)
 
 
+class LazyJsonDict(collections.abc.Mapping):
+  """A class that parses JSON lazily when accessed.
+
+  Attributes:
+      json_str: A string of unparsed JSON data.
+  """
+
+  def __init__(self, json_str: str):
+    """Initialize the LazyJsonDict instance."""
+    self._json_str = json_str
+
+  @functools.cached_property
+  def _data(self) -> Dict[str, Any]:
+    """Parse and return the cached JSON data."""
+    if not self._json_str:
+      return {}
+    return json.loads(self._json_str)
+
+  def __getitem__(self, key: str) -> Any:
+    """Get the value associated with the specified key."""
+    return self._data[key]
+
+  def __iter__(self):
+    """Iterate over the keys in the LazyJsonDict."""
+    return iter(self._data)
+
+  def __len__(self) -> int:
+    """Get the size of key-value pairs in the LazyJsonDict."""
+    return len(self._data)
+
+  def __contains__(self, key: object) -> bool:
+    """Check if key is present in the LazyJsonDict."""
+    return key in self._data
+
+  def get(self, key: str, default: Any = None) -> Any:
+    """Get the value for key if present, else default."""
+    return self._data.get(key, default)
+
+  def copy(self) -> Dict[str, Any]:
+    """Return a shallow copy of the parsed data."""
+    return self._data.copy()
+
+  def __repr__(self) -> str:
+    """Return a string representation of the LazyJsonDict."""
+    return f'LazyJsonDict({self._json_str[:50]}...)'
+
+
 class SqliteDict(collections.abc.Mapping):
   """A class that loads a Sqlite DB as a dictionary-like object.
 
@@ -1594,7 +1642,7 @@ class SqliteDict(collections.abc.Mapping):
     self.conn = conn
     self.table = table_name
 
-  def __iter__(self) -> str:
+  def __iter__(self) -> Iterator[str]:
     """Iterate over the keys in the SqliteDict."""
     for key in self._load_key_rows():
       yield key[0]
@@ -1608,17 +1656,22 @@ class SqliteDict(collections.abc.Mapping):
     """Get the size of key-value pairs in the SqliteDict."""
     return len(self._load_key_rows())
 
-  def __getitem__(self, key) -> Dict[str, Any]:
+  def __getitem__(self, key: str) -> Dict[str, Any]:
     """Get the value associated with the specified key."""
     result = self.conn.execute(
         f'SELECT value FROM {self.table} WHERE key = ?', (key,)
     ).fetchone()
     if result:
-      return json.loads(result[0])
+      return LazyJsonDict(result[0])
     raise KeyError(f'Bad key: {key}')
 
-  def items(self) -> Tuple[str, Dict[str, Any]]:
+  def items(self) -> Iterator[Tuple[str, Dict[str, Any]]]:
     """Iterate over the key-value pairs in the SqliteDict."""
-    for key in self:
-      value = self[key]
-      yield key, value
+    cursor = self.conn.execute(f'SELECT key, value FROM {self.table}')
+    for key, value in cursor:
+      yield key, LazyJsonDict(value)
+
+  def values(self) -> Iterator[Dict[str, Any]]:
+    """Iterate over the values in the SqliteDict."""
+    for _, value in self.items():
+      yield value
