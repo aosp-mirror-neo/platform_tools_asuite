@@ -309,6 +309,8 @@ class MetadataWorker(threading.Thread):
     self.uploaded_paths = set()
     self._uploaded_paths_lock = threading.Lock()
     self.module_workunit_map: dict[str, str] = {}
+    self.run_to_module_map: dict[str, str] = {}
+    self.run_to_workunit_map: dict[str, str] = {}
 
   def _register_module_workunit(self, module_name: str, wu_id: str):
     """Registers module name variations to the given WorkUnit ID."""
@@ -526,6 +528,9 @@ class MetadataWorker(threading.Thread):
           if module_name:
             self._register_module_workunit(module_name, m_wu_id)
 
+      if run_name and self.current_module_name:
+        self.run_to_module_map[run_name] = self.current_module_name
+
       body = {
           'invocationId': invocation_id,
           'parentId': self.current_module_workunit_id or root_workunit_id,
@@ -539,6 +544,8 @@ class MetadataWorker(threading.Thread):
             res.get('workUnitId') or res.get('work_unit_id') or res.get('id')
         )
         self.current_workunit_id = wu_id
+        if run_name:
+          self.run_to_workunit_map[run_name] = wu_id
         self.current_workunit_revision = res.get('revision')
         self.current_run_body = body
 
@@ -615,12 +622,19 @@ class MetadataWorker(threading.Thread):
     elif event_name == 'TEST_ENDED':
       test_class = event.get('className', '')
       test_name = event.get('testName', '')
+      run_name = (
+          event.get('runName')
+          or self.current_run_name
+          or getattr(self, 'last_run_name', '')
+      )
       module_name = (
-          self.current_module_name
+          event.get('moduleName')
+          or event.get('module')
+          or self.run_to_module_map.get(run_name)
+          or self.current_module_name
           or getattr(self, 'last_module_name', None)
           or 'Unknown Module'
       )
-      run_name = self.current_run_name or getattr(self, 'last_run_name', '')
       test_key = f'{module_name}#{run_name}#{test_class}#{test_name}'
       if test_key in self.seen_test_results:
         self.current_test_status = None
@@ -634,14 +648,14 @@ class MetadataWorker(threading.Thread):
       trace = event.get('trace') or getattr(self, 'current_test_trace', None)
       self.current_test_trace = None
 
-      module_name = (
-          self.current_module_name
-          or getattr(self, 'last_module_name', None)
-          or 'Unknown Module'
+      target_workunit_id = (
+          self.run_to_workunit_map.get(run_name)
+          or self.module_workunit_map.get(module_name)
+          or self.current_workunit_id
       )
       body = {
           'invocationId': invocation_id,
-          'workUnitId': self.current_workunit_id,
+          'workUnitId': target_workunit_id,
           'testStatus': status,
           'testIdentifier': {
               'module': module_name,
