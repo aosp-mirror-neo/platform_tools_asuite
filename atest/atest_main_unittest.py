@@ -96,10 +96,38 @@ class AtestUnittests(unittest.TestCase):
     extra_args = atest_main.get_extra_args(parsed_args)
     self.assertEqual(extra_args.get(constants.FAIL_FAST), True)
 
-  def test_parse_args_and_get_extra_args_no_fail_fast(self):
-    """Test extra_args does not contain FAIL_FAST when --fail-fast is omitted."""
+  def test_parse_args_and_get_extra_args_explicit_no_fail_fast(self):
+    """Test extra_args does not contain FAIL_FAST when --no-fail-fast is passed."""
+    parsed_args = atest_main._parse_args(['--no-fail-fast', 'test_name'])
+    self.assertFalse(parsed_args.fail_fast)
+    extra_args = atest_main.get_extra_args(parsed_args)
+    self.assertNotIn(constants.FAIL_FAST, extra_args)
+
+  def test_parse_args_fail_fast_default(self):
+    """Test fail_fast defaults to rollout_control.default_fail_fast.is_enabled()."""
     parsed_args = atest_main._parse_args(['test_name'])
-    self.assertFalse(getattr(parsed_args, 'fail_fast', False))
+    self.assertEqual(
+        parsed_args.fail_fast,
+        rollout_control.default_fail_fast.is_enabled(),
+    )
+
+  @mock.patch.object(
+      rollout_control.default_fail_fast, 'is_enabled', return_value=True
+  )
+  def test_parse_args_fail_fast_default_enabled(self, mock_is_enabled):
+    """Test fail_fast defaults to True when default_fail_fast is enabled."""
+    parsed_args = atest_main._parse_args(['test_name'])
+    self.assertTrue(parsed_args.fail_fast)
+    extra_args = atest_main.get_extra_args(parsed_args)
+    self.assertEqual(extra_args.get(constants.FAIL_FAST), True)
+
+  @mock.patch.object(
+      rollout_control.default_fail_fast, 'is_enabled', return_value=False
+  )
+  def test_parse_args_fail_fast_default_disabled(self, mock_is_enabled):
+    """Test fail_fast defaults to False when default_fail_fast is disabled."""
+    parsed_args = atest_main._parse_args(['test_name'])
+    self.assertFalse(parsed_args.fail_fast)
     extra_args = atest_main.get_extra_args(parsed_args)
     self.assertNotIn(constants.FAIL_FAST, extra_args)
 
@@ -445,7 +473,8 @@ class AtestMainUnitTests(unittest.TestCase):
     args = parser.parse_args(['--no-build-ravenwood-runtime'])
     self.assertTrue(args.no_build_ravenwood_runtime)
 
-  def test_performance_tests_inject_default_args(self):
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=False)
+  def test_performance_tests_inject_default_args(self, _mock_agent):
     non_perf_test_info = test_info.TestInfo(
         'some_module',
         'TestRunner',

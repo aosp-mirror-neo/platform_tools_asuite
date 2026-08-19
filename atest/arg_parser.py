@@ -21,6 +21,7 @@ import logging
 
 from atest import atest_utils
 from atest import constants
+from atest import rollout_control
 from atest.acme import acme_utils
 from atest.acme import run_affected_triggers_mode
 from atest.acme import run_direct_mode
@@ -539,10 +540,13 @@ def create_atest_arg_parser():
 
   parser.add_argument(
       '--fail-fast',
-      default=False,
+      default=rollout_control.default_fail_fast.is_enabled(),
       dest='fail_fast',
-      action='store_true',
-      help='Stop running test executions immediately upon the first failure.',
+      action=argparse.BooleanOptionalAction,
+      help=(
+          'Stop running test executions immediately upon the first failure.'
+          ' Pass --no-fail-fast to disable.'
+      ),
   )
 
   history_group = parser.add_mutually_exclusive_group()
