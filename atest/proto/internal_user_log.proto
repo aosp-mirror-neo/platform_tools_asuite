@@ -99,5 +99,14 @@ message AtestLogEventInternal {
   optional Caller caller = 14;
   // Jetski Trajectory id
   optional string session_id = 15;
+
+  enum WorkspaceType {
+    WORKSPACE_TYPE_UNSPECIFIED = 0;
+    LOCAL_GIT = 1;
+    COG = 2;
+    ABFS = 3;
+  }
+
+  optional WorkspaceType workspace_type = 16;
 }
 
