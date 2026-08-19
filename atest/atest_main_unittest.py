@@ -517,6 +517,15 @@ class AtestMainUnitTests(unittest.TestCase):
     )
     mock_log_warning.assert_called_once()
 
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  def test_agentic_invocation_defaults_to_fail_fast(self, _mock_agent):
+    """Test that agentic invocations default to --fail-fast."""
+    parsed_args = atest_main._parse_args(['test_name'])
+    atest_main._AtestMain._inject_default_arguments_based_on_test_infos(
+        [test_info.TestInfo('test_name', 'runner', set())], parsed_args
+    )
+    self.assertTrue(parsed_args.fail_fast)
+
   @mock.patch.object(
       atest_main._AtestMain, '_get_build_targets', return_value=None
   )
