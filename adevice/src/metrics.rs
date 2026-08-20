@@ -9,10 +9,12 @@ use adevice_proto::user_log::adevice_log_event::AdeviceActionEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceExitEvent;
 use adevice_proto::user_log::adevice_log_event::AdeviceStartEvent;
 use adevice_proto::user_log::adevice_log_event::Caller;
+use adevice_proto::user_log::adevice_log_event::WorkspaceType;
 
 use anyhow::{Result, anyhow};
 use std::env;
 use std::fs;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 use tracing::info;
@@ -59,6 +61,31 @@ fn is_agent_invocation_from_env(
         }
     }
     (Caller::HUMAN, None)
+}
+
+fn is_abfs(repo_path: &PathBuf) -> bool {
+    Command::new("abfsbox")
+        .arg("hash")
+        .arg(repo_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|r| r.success())
+}
+
+fn current_workspace_type() -> WorkspaceType {
+    if let Ok(cwd) = env::current_dir() {
+        if is_abfs(&cwd) {
+            WorkspaceType::ABFS
+        } else if cwd.starts_with("/google/cog/") {
+            WorkspaceType::COG
+        } else {
+            WorkspaceType::LOCAL_GIT
+        }
+    } else {
+        WorkspaceType::WORKSPACE_TYPE_UNSPECIFIED
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -230,6 +257,7 @@ impl Metrics {
         if let Some(ref session_id) = self.session_id {
             event.set_session_id(session_id.to_string());
         }
+        event.set_workspace_type(current_workspace_type());
         event
     }
 }
