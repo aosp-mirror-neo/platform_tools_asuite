@@ -82,28 +82,23 @@ class BackgroundUploaderUnittests(unittest.TestCase):
 
       mock_flush.assert_called_once()
 
-  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client', autospec=True)
   @mock.patch('pathlib.Path.is_file')
   @mock.patch('os.path.getmtime')
   @mock.patch('atest.logstorage.atest_gcp_utils.fetch_credential')
   @mock.patch('atest.logstorage.logstorage_utils.BuildClient')
-  @mock.patch('atest.rollout_control.write_to_ants_v4.is_enabled')
   @mock.patch('pathlib.Path.exists')
   @mock.patch('os.walk')
-  def test_upload_v4_directory_sweep(
+  def test_upload_directory_sweep(
       self,
       mock_walk,
       mock_exists,
-      mock_is_enabled,
       mock_build_client_cls,
       mock_fetch_cred,
       mock_getmtime,
       mock_is_file,
-      mock_v4_client_cls,
   ):
-    """Test ReplayEngine.upload executes AnTS V4 directory sweep without legacy testresult creation."""
+    """Test ReplayEngine.upload executes directory sweep test artifact upload."""
     mock_is_file.return_value = True
-    mock_is_enabled.return_value = True
     mock_fetch_cred.return_value = mock.MagicMock()
     mock_exists.return_value = False  # Proto not found -> trigger sweep
     mock_getmtime.return_value = 1234567890
@@ -134,87 +129,24 @@ class BackgroundUploaderUnittests(unittest.TestCase):
             'workUnitId': 'wu-123',
         },
     )
-    mock_client.client.testresult().insert.assert_not_called()
 
-  @mock.patch('atest.logstorage.background_uploader.http.MediaFileUpload')
-  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client', autospec=True)
   @mock.patch('pathlib.Path.is_file')
   @mock.patch('os.path.getmtime')
   @mock.patch('atest.logstorage.atest_gcp_utils.fetch_credential')
   @mock.patch('atest.logstorage.logstorage_utils.BuildClient')
-  @mock.patch('atest.rollout_control.write_to_ants_v4.is_enabled')
   @mock.patch('pathlib.Path.exists')
   @mock.patch('os.walk')
-  def test_upload_v3_directory_sweep(
+  def test_upload_directory_sweep_failure_handled(
       self,
       mock_walk,
       mock_exists,
-      mock_is_enabled,
       mock_build_client_cls,
       mock_fetch_cred,
       mock_getmtime,
       mock_is_file,
-      mock_v4_client_cls,
-      mock_media,
   ):
-    """Test ReplayEngine.upload uses legacy V3 upload when V4 flag is disabled."""
+    """Test ReplayEngine handling upload errors gracefully."""
     mock_is_file.return_value = True
-    mock_is_enabled.return_value = False
-    mock_fetch_cred.return_value = mock.MagicMock()
-    mock_exists.return_value = False
-    mock_getmtime.return_value = 1234567890
-
-    mock_client = mock.MagicMock()
-    mock_build_client_cls.return_value = mock_client
-    mock_client.client.testresult().insert.return_value.execute.return_value = {
-        'id': 'legacy-result-123'
-    }
-    mock_walk.return_value = [('/tmp/atest_run/log', [], ['test_log.txt'])]
-
-    engine = background_uploader.ReplayEngine(
-        'test-run',
-        '/tmp/atest_run/log',
-        '/tmp/atest_run/test_record.proto',
-        invocation_id='inv-123',
-        workunit_id='wu-123',
-    )
-    engine.upload()
-
-    mock_client.upload_test_artifact.assert_not_called()
-    mock_client.client.testresult().insert.assert_called_once()
-    mock_client.client.testartifact().update.assert_called_once_with(
-        resourceId=mock.ANY,
-        invocationId='inv-123',
-        workUnitId='wu-123',
-        body=mock.ANY,
-        legacyTestResultId='legacy-result-123',
-        media_body=mock_media.return_value,
-    )
-
-  @mock.patch('atest.logstorage.background_uploader.http.MediaFileUpload')
-  @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client', autospec=True)
-  @mock.patch('pathlib.Path.is_file')
-  @mock.patch('os.path.getmtime')
-  @mock.patch('atest.logstorage.atest_gcp_utils.fetch_credential')
-  @mock.patch('atest.logstorage.logstorage_utils.BuildClient')
-  @mock.patch('atest.rollout_control.write_to_ants_v4.is_enabled')
-  @mock.patch('pathlib.Path.exists')
-  @mock.patch('os.walk')
-  def test_upload_v4_fallback_to_v3(
-      self,
-      mock_walk,
-      mock_exists,
-      mock_is_enabled,
-      mock_build_client_cls,
-      mock_fetch_cred,
-      mock_getmtime,
-      mock_is_file,
-      mock_v4_client_cls,
-      mock_media,
-  ):
-    """Test ReplayEngine falling back to legacy V3 upload when V4 upload fails."""
-    mock_is_file.return_value = True
-    mock_is_enabled.return_value = True
     mock_fetch_cred.return_value = mock.MagicMock()
     mock_exists.return_value = False
     mock_getmtime.return_value = 1234567890
@@ -222,9 +154,6 @@ class BackgroundUploaderUnittests(unittest.TestCase):
     mock_client = mock.MagicMock()
     mock_build_client_cls.return_value = mock_client
     mock_client.upload_test_artifact.side_effect = Exception('500 Server Error')
-    mock_client.client.testresult().insert.return_value.execute.return_value = {
-        'id': 'fallback-result-123'
-    }
     mock_walk.return_value = [('/tmp/atest_run/log', [], ['test_log.txt'])]
 
     engine = background_uploader.ReplayEngine(
@@ -234,18 +163,10 @@ class BackgroundUploaderUnittests(unittest.TestCase):
         invocation_id='inv-123',
         workunit_id='wu-123',
     )
+    # Should not raise
     engine.upload()
 
     mock_client.upload_test_artifact.assert_called_once()
-    mock_client.client.testresult().insert.assert_called_once()
-    mock_client.client.testartifact().update.assert_called_once_with(
-        resourceId=mock.ANY,
-        invocationId='inv-123',
-        workUnitId='wu-123',
-        body=mock.ANY,
-        legacyTestResultId='fallback-result-123',
-        media_body=mock_media.return_value,
-    )
 
 
 if __name__ == '__main__':
