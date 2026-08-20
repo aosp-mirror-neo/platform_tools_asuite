@@ -136,18 +136,15 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
     return {constants.REQUEST_UPLOAD_RESULT: True}
 
   @mock.patch('atest.metrics.metrics.LocalDetectEvent')
-  @mock.patch('atest.logstorage.converters.to_v3_invocation_dict')
   @mock.patch('atest.logstorage.converters.to_v4_invocation_dict')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   def test_insert_invocation_success(
       self,
       mock_v4_client_cls,
       mock_to_v4,
-      mock_to_v3,
       mock_detect_event,
   ):
     mock_to_v4.return_value = {'invocationId': 'inv-123'}
-    mock_to_v3.return_value = {'invocationId': 'inv-123', 'status': 'PASS'}
     mock_v4_client = mock_v4_client_cls.return_value
     mock_v4_client.insert_invocation.return_value = {'invocationId': 'inv-123'}
 
@@ -188,14 +185,12 @@ class LogstorageUtilsTest(fake_filesystem_unittest.TestCase):
       client.insert_invocation(mock_build_record)
 
   @mock.patch('atest.metrics.metrics.LocalDetectEvent')
-  @mock.patch('atest.logstorage.converters.to_v3_work_unit_dict')
   @mock.patch('atest.logstorage.converters.to_v4_work_unit_dict')
   @mock.patch('atest.logstorage.ants_v4_client.AntsV4Client')
   def test_insert_work_unit_success(
       self,
       mock_v4_client_cls,
       mock_to_v4,
-      mock_to_v3,
       mock_detect_event,
   ):
     mock_to_v4.return_value = {'invocationId': 'inv-123'}
