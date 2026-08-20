@@ -20,7 +20,6 @@ from __future__ import print_function
 import logging
 import os
 import threading
-import time
 from typing import Any
 import uuid
 
@@ -29,7 +28,6 @@ from atest import atest_utils
 from atest import constants
 from atest import rollout_control
 from atest.logstorage import ants_v4_client
-from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
 from atest.logstorage import build_v4_client
 from atest.logstorage import converters
@@ -367,45 +365,15 @@ class BuildClient:
             ]
         ),
     }
-    ants_v4_helper.log_shadow_invocation_insert(invocation)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_invocation_dict(invocation)
-        v4_response = v4_client.insert_invocation(v4_body)
-        logging.info('[AnTS V4] Success inserting invocation.')
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_INSERT_WRITE,
-            result=2,
-        )
-        return records.InvocationRecord.from_v4_dict(v4_response)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] insert_invocation encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] insert_invocation failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_INSERT_WRITE,
-            result=1,
-        )
-        v3_res = self.client.invocation().insert(body=invocation).execute()
-        return records.InvocationRecord.from_v3_dict(v3_res)
-    else:
-      v3_res = self.client.invocation().insert(body=invocation).execute()
-      return records.InvocationRecord.from_v3_dict(v3_res)
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_invocation_dict(invocation)
+    v4_response = v4_client.insert_invocation(v4_body)
+    logging.info('[AnTS V4] Success inserting invocation.')
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_INSERT_WRITE,
+        result=2,
+    )
+    return records.InvocationRecord.from_v4_dict(v4_response)
 
   def update_invocation(self, invocation):
     """Insert a build invocation record.
@@ -421,44 +389,21 @@ class BuildClient:
         if isinstance(invocation, records.InvocationRecord)
         else records.InvocationRecord.from_v3_dict(invocation)
     )
-    # Because invocation revision will be update by TF, we need to fetch
+    # Because invocation revision will be updated by TF, we need to fetch
     # latest invocation revision to update status correctly.
     invocations = []
-    if rollout_control.ants_v4_source_of_truth.is_enabled():
-      try:
-        if self.creds:
-          v4_client = self._get_ants_v4_client()
-          invocations = v4_client.list_invocations(
-              inv.invocation_id, max_results=10
-          ).get('invocations', [])
-      except Exception as v4_e:  # pylint: disable=broad-exception-caught
-        logging.warning(
-            '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
-            inv.invocation_id,
-            v4_e,
-        )
-
-    # Fall back to V3 if V4 is disabled or failed to return invocations.
-    if not invocations:
-      count = 0
-      while count < 5:
-        try:
-          invocations = (
-              self.client.invocation()
-              .list(invocationId=inv.invocation_id, maxResults=10)
-              .execute()
-              .get('invocations', [])
-          )
-          if invocations:
-            break
-        except Exception as v3_e:  # pylint: disable=broad-exception-caught
-          logging.warning(
-              '[AnTS Dual Read Error] Failed V3 list_invocations for %s: %s',
-              inv.invocation_id,
-              v3_e,
-          )
-        time.sleep(0.5)
-        count += 1
+    try:
+      if self.creds:
+        v4_client = self._get_ants_v4_client()
+        invocations = v4_client.list_invocations(
+            inv.invocation_id, max_results=10
+        ).get('invocations', [])
+    except Exception as v4_e:  # pylint: disable=broad-exception-caught
+      logging.warning(
+          '[AnTS V4 Read Error] Failed V4 list_invocations for %s: %s',
+          inv.invocation_id,
+          v4_e,
+      )
 
     if invocations:
       latest_revision = invocations[-1].get('revision', '')
@@ -469,57 +414,18 @@ class BuildClient:
             invocations,
         )
         inv.revision = str(latest_revision)
-    ants_v4_helper.log_shadow_invocation_update(inv.to_dict())
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_invocation_dict(inv.to_dict())
-        if inv.revision:
-          v4_body['revision'] = inv.revision
-        v4_response = v4_client.update_invocation(inv.invocation_id, v4_body)
-        logging.info(
-            '[AnTS V4] Success updating invocation %s.', inv.invocation_id
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_UPDATE_WRITE,
-            result=2,
-        )
-        return records.InvocationRecord.from_v4_dict(v4_response)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] update_invocation encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] update_invocation failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_UPDATE_WRITE,
-            result=1,
-        )
-        v3_res = (
-            self.client.invocation()
-            .update(resourceId=inv.invocation_id, body=inv.to_dict())
-            .execute()
-        )
-        return records.InvocationRecord.from_v3_dict(v3_res)
-    else:
-      v3_res = (
-          self.client.invocation()
-          .update(resourceId=inv.invocation_id, body=inv.to_dict())
-          .execute()
-      )
-      return records.InvocationRecord.from_v3_dict(v3_res)
+
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_invocation_dict(inv.to_dict())
+    if inv.revision:
+      v4_body['revision'] = inv.revision
+    v4_response = v4_client.update_invocation(inv.invocation_id, v4_body)
+    logging.info('[AnTS V4] Success updating invocation %s.', inv.invocation_id)
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_INVOCATION_UPDATE_WRITE,
+        result=2,
+    )
+    return records.InvocationRecord.from_v4_dict(v4_response)
 
   def get_invocation(self, invocation_id):
     """Get invocation for specific invocation_id.
@@ -533,22 +439,9 @@ class BuildClient:
     Raises:
         RuntimeError: If failed to get invocation.
     """
-    if rollout_control.ants_v4_source_of_truth.is_enabled():
-      try:
-        if self.creds:
-          v4_client = self._get_ants_v4_client()
-          v4_res = v4_client.get_invocation(invocation_id)
-          if v4_res:
-            return records.InvocationRecord.from_v4_dict(v4_res)
-      except Exception as v4_e:  # pylint: disable=broad-exception-caught
-        logging.warning(
-            '[AnTS V4 Read Error] Failed V4 get_invocation for %s: %s',
-            invocation_id,
-            v4_e,
-        )
-
-    v3_res = self.client.invocation().get(resourceId=invocation_id).execute()
-    return records.InvocationRecord.from_v3_dict(v3_res)
+    v4_client = self._get_ants_v4_client()
+    v4_res = v4_client.get_invocation(invocation_id)
+    return records.InvocationRecord.from_v4_dict(v4_res)
 
   def insert_work_unit(self, invocation_record):
     """Insert a workunit record.
@@ -565,45 +458,15 @@ class BuildClient:
       workunit = invocation_record.to_dict()
     else:
       workunit = {'invocationId': invocation_record['invocationId']}
-    ants_v4_helper.log_shadow_workunit_insert(workunit)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_work_unit_dict(workunit)
-        v4_response = v4_client.insert_work_unit(v4_body)
-        logging.info('[AnTS V4] Success inserting work unit.')
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_INSERT_WRITE,
-            result=2,
-        )
-        return records.WorkUnitRecord.from_v4_dict(v4_response)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] insert_work_unit encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] insert_work_unit failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_INSERT_WRITE,
-            result=1,
-        )
-        v3_res = self.client.workunit().insert(body=workunit).execute()
-        return records.WorkUnitRecord.from_v3_dict(v3_res)
-    else:
-      v3_res = self.client.workunit().insert(body=workunit).execute()
-      return records.WorkUnitRecord.from_v3_dict(v3_res)
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_work_unit_dict(workunit)
+    v4_response = v4_client.insert_work_unit(v4_body)
+    logging.info('[AnTS V4] Success inserting work unit.')
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_INSERT_WRITE,
+        result=2,
+    )
+    return records.WorkUnitRecord.from_v4_dict(v4_response)
 
   def get_work_unit(self, work_unit_id: str):
     """Get metadata for a work unit.
@@ -614,22 +477,9 @@ class BuildClient:
     Returns:
         The work unit object record.
     """
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_response = v4_client.get_work_unit(work_unit_id)
-        return records.WorkUnitRecord.from_v4_dict(v4_response)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        logging.error(
-            '[AnTS V4 Fallback] get_work_unit failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        v3_res = self.client.workunit().get(resourceId=work_unit_id).execute()
-        return records.WorkUnitRecord.from_v3_dict(v3_res)
-    else:
-      v3_res = self.client.workunit().get(resourceId=work_unit_id).execute()
-      return records.WorkUnitRecord.from_v3_dict(v3_res)
+    v4_client = self._get_ants_v4_client()
+    v4_response = v4_client.get_work_unit(work_unit_id)
+    return records.WorkUnitRecord.from_v4_dict(v4_response)
 
   def update_work_unit(self, work_unit_id, body):
     """Update a work unit record.
@@ -641,57 +491,15 @@ class BuildClient:
     Returns:
         the work unit object record.
     """
-    ants_v4_helper.log_shadow_workunit_update(body)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_work_unit_dict(body)
-        v4_response = v4_client.update_work_unit(work_unit_id, v4_body)
-        logging.info('[AnTS V4] Success updating work unit %s.', work_unit_id)
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_UPDATE_WRITE,
-            result=2,
-        )
-        return records.WorkUnitRecord.from_v4_dict(v4_response)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] update_work_unit encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] update_work_unit failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_UPDATE_WRITE,
-            result=1,
-        )
-        if isinstance(body, dict) and 'id' not in body:
-          body['id'] = work_unit_id
-        v3_res = (
-            self.client.workunit()
-            .update(resourceId=work_unit_id, body=body)
-            .execute()
-        )
-        return records.WorkUnitRecord.from_v3_dict(v3_res)
-    else:
-      if isinstance(body, dict) and 'id' not in body:
-        body['id'] = work_unit_id
-      v3_res = (
-          self.client.workunit()
-          .update(resourceId=work_unit_id, body=body)
-          .execute()
-      )
-      return records.WorkUnitRecord.from_v3_dict(v3_res)
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_work_unit_dict(body)
+    v4_response = v4_client.update_work_unit(work_unit_id, v4_body)
+    logging.info('[AnTS V4] Success updating work unit %s.', work_unit_id)
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_WORK_UNIT_UPDATE_WRITE,
+        result=2,
+    )
+    return records.WorkUnitRecord.from_v4_dict(v4_response)
 
   def insert_test_result(self, body):
     """Insert a test result record.
@@ -702,43 +510,15 @@ class BuildClient:
     Returns:
         the test result object.
     """
-    ants_v4_helper.log_shadow_testresult_insert(body)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_test_result_dict(body)
-        v4_response = v4_client.insert_test_result(v4_body)
-        logging.info('[AnTS V4] Success inserting test result.')
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_TEST_RESULT_INSERT_WRITE,
-            result=2,
-        )
-        return v4_response
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] insert_test_result encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] insert_test_result failed with %s. Falling back'
-            ' to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_TEST_RESULT_INSERT_WRITE,
-            result=1,
-        )
-        return self.client.testresult().insert(body=body).execute()
-    else:
-      return self.client.testresult().insert(body=body).execute()
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_test_result_dict(body)
+    v4_response = v4_client.insert_test_result(v4_body)
+    logging.info('[AnTS V4] Success inserting test result.')
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_TEST_RESULT_INSERT_WRITE,
+        result=2,
+    )
+    return v4_response
 
   def batch_insert_test_results(self, body):
     """Batch insert test result records.
@@ -749,57 +529,22 @@ class BuildClient:
     Returns:
         the batch response object.
     """
-    v3_list = body.get('testResults') if isinstance(body, dict) else body
     inv_id = (
         body.get('invocation_id') or body.get('invocationId')
         if isinstance(body, dict)
         else None
     )
-    ants_v4_helper.log_shadow_testresult_batchinsert(v3_list)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_batch_test_results_dict(body)
-        v4_response = v4_client.batch_insert_test_results(
-            v4_body, invocation_id=inv_id
-        )
-        logging.info('[AnTS V4] Success batch inserting test results.')
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE,
-            result=2,
-        )
-        return v4_response
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] batch_insert_test_results encountered state conflict'
-              ' before failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] batch_insert_test_results failed with %s.'
-            ' Falling back to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE,
-            result=1,
-        )
-        return (
-            self.client.testresult()
-            .batchinsert(body=body)
-            .execute(num_retries=3)
-        )
-    else:
-      return (
-          self.client.testresult().batchinsert(body=body).execute(num_retries=3)
-      )
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_batch_test_results_dict(body)
+    v4_response = v4_client.batch_insert_test_results(
+        v4_body, invocation_id=inv_id
+    )
+    logging.info('[AnTS V4] Success batch inserting test results.')
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_BATCH_TEST_RESULT_INSERT_WRITE,
+        result=2,
+    )
+    return v4_response
 
   def bulk_insert_test_results(self, invocation_id: str, body: dict[str, Any]):
     """Bulk insert test result records.
@@ -811,64 +556,16 @@ class BuildClient:
     Returns:
         the bulk insert response object.
     """
-    v3_list = body.get('testResults') if isinstance(body, dict) else body
-    ants_v4_helper.log_shadow_testresult_bulkinsert(v3_list, invocation_id)
-    if rollout_control.write_to_ants_v4.is_enabled():
-      try:
-        v4_client = self._get_ants_v4_client()
-        v4_body = converters.to_v4_batch_test_results_dict(body)
-        v4_body['invocation_id'] = invocation_id
-        v4_response = v4_client.bulk_insert_test_results(v4_body)
-        logging.info('[AnTS V4] Success bulk inserting test results.')
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_BULK_TEST_RESULT_INSERT_WRITE,
-            result=2,
-        )
-        return v4_response
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] bulk_insert_test_results encountered state conflict'
-              ' before failing: %s',
-              e,
-          )
-          raise
-        logging.error(
-            '[AnTS V4 Fallback] bulk_insert_test_results failed with %s.'
-            ' Falling back to V3.',
-            e,
-        )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_BULK_TEST_RESULT_INSERT_WRITE,
-            result=1,
-        )
-        return (
-            self.client.testresult()
-            .bulkinsert(invocationId=invocation_id, body=body)
-            .execute()
-        )
-    else:
-      return (
-          self.client.testresult()
-          .bulkinsert(invocationId=invocation_id, body=body)
-          .execute()
-      )
-
-  def insert_log_association(self, body):
-    """Insert a log association record.
-
-    Args:
-        body: The log association record.
-
-    Returns:
-        the log association object.
-    """
-    return self.client.logassociation().insert(body=body).execute()
+    v4_client = self._get_ants_v4_client()
+    v4_body = converters.to_v4_batch_test_results_dict(body)
+    v4_body['invocation_id'] = invocation_id
+    v4_response = v4_client.bulk_insert_test_results(v4_body)
+    logging.info('[AnTS V4] Success bulk inserting test results.')
+    metrics.LocalDetectEvent(
+        detect_type=atest_enum.DetectType.ANTS_V4_BULK_TEST_RESULT_INSERT_WRITE,
+        result=2,
+    )
+    return v4_response
 
   def upload_test_artifact(
       self,
