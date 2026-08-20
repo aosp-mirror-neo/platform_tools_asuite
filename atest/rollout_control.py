@@ -338,3 +338,11 @@ use_build_api_v4 = RolloutControlledFeature(
     randomization_type=_RandomizationType.BY_RUN_ID,
     print_message='Using Build API V4.',
 )
+
+default_fail_fast = RolloutControlledFeature(
+    name='Default fail-fast mode',
+    rollout_percentage=20,
+    env_control_flag='ATEST_DEFAULT_FAIL_FAST',
+    feature_id=13,
+)
+

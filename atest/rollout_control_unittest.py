@@ -165,6 +165,17 @@ class RolloutControlledFeatureUnittests(unittest.TestCase):
     ):
       self.assertTrue(feature.is_enabled(self._TEST_USERNAME))
 
+  def test_default_fail_fast_attributes(self):
+    self.assertEqual(
+        rollout_control.default_fail_fast._name, 'Default fail-fast mode'
+    )
+    self.assertEqual(rollout_control.default_fail_fast._rollout_percentage, 20)
+    self.assertEqual(rollout_control.default_fail_fast._feature_id, 13)
+    self.assertEqual(
+        rollout_control.default_fail_fast._env_control_flag,
+        'ATEST_DEFAULT_FAIL_FAST',
+    )
+
 
 if __name__ == '__main__':
   unittest.main()
