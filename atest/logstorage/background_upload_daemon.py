@@ -415,16 +415,13 @@ class MetadataWorker(threading.Thread):
     self.executor.shutdown(wait=True, cancel_futures=False)
 
     # Finalize module and run work units AFTER all artifacts have been uploaded
-    for wu_id, wu_json in getattr(self, 'pending_completed_workunits', []):
-      try:
-        if 'state' not in wu_json or wu_json['state'] != 'ERROR':
-          wu_json['state'] = 'COMPLETED'
-        latest_wu = getattr(self.client, 'get_work_unit', lambda _: None)(wu_id)
-        if latest_wu and latest_wu.get('revision'):
-          wu_json['revision'] = latest_wu.get('revision')
-        self.client.update_work_unit(wu_id, wu_json)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        logging.warning('Failed to finalize work unit %s: %s', wu_id, e)
+    pending_wus = self.pending_completed_workunits
+    if pending_wus:
+      max_workers = min(32, max(4, len(pending_wus) // 5))
+      with concurrent.futures.ThreadPoolExecutor(
+          max_workers=max_workers
+      ) as pool:
+        list(pool.map(self._finalize_single_workunit, pending_wus))
 
     logging.info(
         'Finalizing Invocation %s after thread pool drain (invocation_ended'
@@ -447,6 +444,22 @@ class MetadataWorker(threading.Thread):
       logging.warning('Failed to complete invocation: %s', e)
 
     logging.info('MetadataWorker finished gracefully.')
+
+  def _finalize_single_workunit(
+      self, wu_tuple: tuple[str, dict[str, Any]]
+  ) -> None:
+    """Finalizes a single completed work unit with latest revision."""
+    wu_id, wu_json = wu_tuple
+    try:
+      if 'state' not in wu_json or wu_json['state'] != 'ERROR':
+        wu_json['state'] = 'COMPLETED'
+      if hasattr(self.client, 'get_work_unit'):
+        latest_wu = self.client.get_work_unit(wu_id)
+        if latest_wu and latest_wu.get('revision'):
+          wu_json['revision'] = latest_wu.get('revision')
+      self.client.update_work_unit(wu_id, wu_json)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+      logging.warning('Failed to finalize work unit %s: %s', wu_id, e)
 
   def _process_event(
       self, line: str, invocation_id: str, root_workunit_id: str
