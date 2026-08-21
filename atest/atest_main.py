@@ -1883,7 +1883,8 @@ class _TestMappingExecutionPlan(_TestExecutionPlan):
             tests_exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
         ):
           atest_utils.print_and_log_warning(
-              'Fail-fast triggered: Aborting remaining test commands.'
+              'Fail-fast triggered: Aborting remaining test commands. To run'
+              ' all tests without stopping on failure, pass --no-fail-fast.'
           )
           break
 
@@ -2030,7 +2031,8 @@ class _TestModuleExecutionPlan(_TestExecutionPlan):
           exit_code != ExitCode.SUCCESS or bool(reporter.failed_tests)
       ):
         atest_utils.print_and_log_warning(
-            'Fail-fast triggered: Aborting remaining test commands.'
+            'Fail-fast triggered: Aborting remaining test commands. To run'
+            ' all tests without stopping on failure, pass --no-fail-fast.'
         )
         break
 
