@@ -389,15 +389,22 @@ class CLITranslator:
       test_infos.extend(found_test_infos)
     return test_infos
 
-  def _confirm_running(self, results):
-    """Listen to an answer from raw input.
+  def _confirm_running(self, results: list[str]) -> bool:
+    """Confirm that the user wants to run the fuzzy searched test.
 
     Args:
-        results: A list of results.
+        results: A list of fuzzy searched tests.
 
     Returns:
-        True is the answer is affirmative.
+        True if the answer is affirmative.
     """
+    if atest_utils.is_agentic_invocation():
+      atest_utils.colorful_print(
+          f'No exact match found. Did you mean:\n  - atest {results[0]}\n'
+          'Please re-run atest with the correct target.',
+          constants.MAGENTA,
+      )
+      return False
     return atest_utils.prompt_with_yn_result(
         f'Did you mean {atest_utils.mark_green(results[0])}?', True
     )
