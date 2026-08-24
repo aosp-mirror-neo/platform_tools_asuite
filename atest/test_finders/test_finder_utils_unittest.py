@@ -19,17 +19,20 @@
 # pylint: disable=invalid-name
 # pylint: disable=missing-function-docstring
 
+import io
 import os
-from pathlib import Path
+import pathlib
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
+from atest import atest_utils
 from atest import constants
 from atest import module_info
 from atest import unittest_constants as uc
 from atest import unittest_utils
+from atest.atest_enum import ExitCode
 from atest.test_finders import test_finder_utils
 from atest.test_finders import test_info
 
@@ -116,6 +119,14 @@ HOST_OUT_DIR = tempfile.NamedTemporaryFile().name
 # pylint: disable=unnecessary-comprehension
 class TestFinderUtilsUnittests(unittest.TestCase):
   """Unit tests for test_finder_utils.py"""
+
+  def setUp(self):
+    super().setUp()
+    mock_agent = mock.patch.object(
+        atest_utils, 'is_agentic_invocation', return_value=False
+    )
+    mock_agent.start()
+    self.addCleanup(mock_agent.stop)
 
   @mock.patch.object(
       test_finder_utils, 'has_method_in_file', return_value=False, autospec=True
@@ -297,6 +308,36 @@ class TestFinderUtilsUnittests(unittest.TestCase):
 
     mock_exit.assert_called_once_with(0)
     mock_get_selected_indices.assert_not_called()
+
+  @mock.patch('sys.stdout', new_callable=io.StringIO)
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  @mock.patch.object(sys, 'exit', side_effect=SystemExit)
+  def test_extract_selected_tests_agent_fail_fast(
+      self, mock_exit, _mock_agent, mock_stdout
+  ):
+    """Test extract_selected_tests fails fast in agent mode with command suggestions."""
+    with self.assertRaises(SystemExit):
+      test_finder_utils.extract_selected_tests(
+          FIND_THREE_LIST, target_test_identifier='MyTest'
+      )
+    mock_exit.assert_called_once_with(ExitCode.TEST_NOT_FOUND)
+    output = mock_stdout.getvalue()
+    self.assertIn("Ambiguous test target 'MyTest'", output)
+    self.assertIn('- atest /a/b/c.java:MyTest', output)
+
+  @mock.patch('sys.stdout', new_callable=io.StringIO)
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  @mock.patch.object(sys, 'exit', side_effect=SystemExit)
+  def test_extract_selected_tests_agent_fail_fast_no_identifier(
+      self, mock_exit, _mock_agent, mock_stdout
+  ):
+    """Test extract_selected_tests fails fast in agent mode without target_test_identifier."""
+    with self.assertRaises(SystemExit):
+      test_finder_utils.extract_selected_tests(FIND_THREE_LIST)
+    mock_exit.assert_called_once_with(ExitCode.TEST_NOT_FOUND)
+    output = mock_stdout.getvalue()
+    self.assertIn('Ambiguous test target. Found 3 matching candidates:', output)
+    self.assertIn('- atest /a/b/c.java', output)
 
   @mock.patch('os.path.isdir')
   def test_is_equal_or_sub_dir(self, mock_isdir):
@@ -958,7 +999,9 @@ class TestFinderUtilsUnittests(unittest.TestCase):
     self.assertEqual(expect_methods, real_methods)
 
   @mock.patch(
-      'os.path.isfile', side_effect=unittest_utils.isfile_side_effect, autospec=True
+      'os.path.isfile',
+      side_effect=unittest_utils.isfile_side_effect,
+      autospec=True,
   )
   def test_get_test_config_use_androidtestxml(self, _isfile):
     """Test get_test_config_and_srcs using default AndroidTest.xml"""
@@ -974,7 +1017,9 @@ class TestFinderUtilsUnittests(unittest.TestCase):
     self.assertEqual(expect_config, result)
 
   @mock.patch(
-      'os.path.isfile', side_effect=unittest_utils.isfile_side_effect, autospec=True
+      'os.path.isfile',
+      side_effect=unittest_utils.isfile_side_effect,
+      autospec=True,
   )
   def test_get_test_config_single_config(self, _isfile):
     """Test get_test_config_and_srcs manually set it's config"""
@@ -990,7 +1035,9 @@ class TestFinderUtilsUnittests(unittest.TestCase):
     self.assertEqual(expect_config, result)
 
   @mock.patch(
-      'os.path.isfile', side_effect=unittest_utils.isfile_side_effect, autospec=True
+      'os.path.isfile',
+      side_effect=unittest_utils.isfile_side_effect,
+      autospec=True,
   )
   def test_get_test_config_main_multiple_config(self, _isfile):
     """Test get_test_config_and_srcs which is the main module of multiple config"""
@@ -1006,7 +1053,9 @@ class TestFinderUtilsUnittests(unittest.TestCase):
     self.assertEqual(expect_config, result)
 
   @mock.patch(
-      'os.path.isfile', side_effect=unittest_utils.isfile_side_effect, autospec=True
+      'os.path.isfile',
+      side_effect=unittest_utils.isfile_side_effect,
+      autospec=True,
   )
   def test_get_test_config_subtest_in_multiple_config(self, _isfile):
     """Test get_test_config_and_srcs not the main module of multiple config"""
@@ -1021,7 +1070,7 @@ class TestFinderUtilsUnittests(unittest.TestCase):
       t_info = test_info.TestInfo(
           'Multiple2', 'mock_runner', build_targets=set()
       )
-      expect_config = Path(
+      expect_config = pathlib.Path(
           android_root, uc.MULTIPLE_CONFIG_PATH, uc.SUB_CONFIG_NAME_2
       )
 

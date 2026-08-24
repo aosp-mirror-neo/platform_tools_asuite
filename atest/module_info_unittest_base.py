@@ -28,6 +28,7 @@ from atest import module_info
 from atest.test_finders import test_info
 from atest.test_finders.test_info import TestInfo
 from atest.test_runners import atest_tf_test_runner
+from unittest import mock
 from pyfakefs import fake_filesystem_unittest
 
 
@@ -38,6 +39,11 @@ class ModuleInfoTest(fake_filesystem_unittest.TestCase):
     self.setUpPyfakefs()
     self.product_out_path = pathlib.Path('/src/out/product')
     self.product_out_path.mkdir(parents=True)
+    mock_agent = mock.patch.object(
+        atest_utils, 'is_agentic_invocation', return_value=False
+    )
+    mock_agent.start()
+    self.addCleanup(mock_agent.stop)
 
   def create_empty_module_info(self):
     """Creates an empty ModuleInfo object."""
