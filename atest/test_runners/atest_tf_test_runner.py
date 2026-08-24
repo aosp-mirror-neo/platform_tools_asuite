@@ -55,6 +55,7 @@ from atest.test_finders.test_info import TestInfo
 from atest.test_runner_invocation import TestRunnerInvocation
 from atest.test_runners import test_runner_base as trb
 from atest.test_runners.event_handler import EventHandler
+from atest.test_runners.event_handler import PRIMARY_SOCKET_EVENTS
 from atest.test_runners.local_event_logger import LocalEventLogger
 
 POLL_FREQ_SECS = 10
@@ -737,10 +738,21 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         event_name = match.group('event_name')
         event_handler.process_event(event_name, event_data)
         if daemon_client:
-          line_to_send = f'{event_name} {json.dumps(event_data)}\n'.encode(
-              'utf-8'
-          )
-          daemon_client.send_event(line_to_send)
+          if event_handler.is_primary is None or event_handler.is_primary == (
+              event_name in PRIMARY_SOCKET_EVENTS
+          ):
+            if 'moduleName' not in event_data and event_handler.state.get(
+                'current_group'
+            ):
+              event_data['moduleName'] = event_handler.state['current_group']
+            if 'runName' not in event_data and event_handler.state.get(
+                'test_run_name'
+            ):
+              event_data['runName'] = event_handler.state['test_run_name']
+            line_to_send = f'{event_name} {json.dumps(event_data)}\n'.encode(
+                'utf-8'
+            )
+            daemon_client.send_event(line_to_send)
         data_map[conn] = data_map[conn][match.end() :]
     return bool(data)
 

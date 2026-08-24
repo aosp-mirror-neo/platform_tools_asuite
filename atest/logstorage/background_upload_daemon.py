@@ -309,6 +309,8 @@ class MetadataWorker(threading.Thread):
     self.uploaded_paths = set()
     self._uploaded_paths_lock = threading.Lock()
     self.module_workunit_map: dict[str, str] = {}
+    self.run_to_module_map: dict[str, str] = {}
+    self.run_to_workunit_map: dict[str, str] = {}
 
   def _register_module_workunit(self, module_name: str, wu_id: str):
     """Registers module name variations to the given WorkUnit ID."""
@@ -413,16 +415,13 @@ class MetadataWorker(threading.Thread):
     self.executor.shutdown(wait=True, cancel_futures=False)
 
     # Finalize module and run work units AFTER all artifacts have been uploaded
-    for wu_id, wu_json in getattr(self, 'pending_completed_workunits', []):
-      try:
-        if 'state' not in wu_json or wu_json['state'] != 'ERROR':
-          wu_json['state'] = 'COMPLETED'
-        latest_wu = getattr(self.client, 'get_work_unit', lambda _: None)(wu_id)
-        if latest_wu and latest_wu.get('revision'):
-          wu_json['revision'] = latest_wu.get('revision')
-        self.client.update_work_unit(wu_id, wu_json)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        logging.warning('Failed to finalize work unit %s: %s', wu_id, e)
+    pending_wus = self.pending_completed_workunits
+    if pending_wus:
+      max_workers = min(32, max(4, len(pending_wus) // 5))
+      with concurrent.futures.ThreadPoolExecutor(
+          max_workers=max_workers
+      ) as pool:
+        list(pool.map(self._finalize_single_workunit, pending_wus))
 
     logging.info(
         'Finalizing Invocation %s after thread pool drain (invocation_ended'
@@ -445,6 +444,22 @@ class MetadataWorker(threading.Thread):
       logging.warning('Failed to complete invocation: %s', e)
 
     logging.info('MetadataWorker finished gracefully.')
+
+  def _finalize_single_workunit(
+      self, wu_tuple: tuple[str, dict[str, Any]]
+  ) -> None:
+    """Finalizes a single completed work unit with latest revision."""
+    wu_id, wu_json = wu_tuple
+    try:
+      if 'state' not in wu_json or wu_json['state'] != 'ERROR':
+        wu_json['state'] = 'COMPLETED'
+      if hasattr(self.client, 'get_work_unit'):
+        latest_wu = self.client.get_work_unit(wu_id)
+        if latest_wu and latest_wu.get('revision'):
+          wu_json['revision'] = latest_wu.get('revision')
+      self.client.update_work_unit(wu_id, wu_json)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+      logging.warning('Failed to finalize work unit %s: %s', wu_id, e)
 
   def _process_event(
       self, line: str, invocation_id: str, root_workunit_id: str
@@ -526,6 +541,9 @@ class MetadataWorker(threading.Thread):
           if module_name:
             self._register_module_workunit(module_name, m_wu_id)
 
+      if run_name and self.current_module_name:
+        self.run_to_module_map[run_name] = self.current_module_name
+
       body = {
           'invocationId': invocation_id,
           'parentId': self.current_module_workunit_id or root_workunit_id,
@@ -539,6 +557,8 @@ class MetadataWorker(threading.Thread):
             res.get('workUnitId') or res.get('work_unit_id') or res.get('id')
         )
         self.current_workunit_id = wu_id
+        if run_name:
+          self.run_to_workunit_map[run_name] = wu_id
         self.current_workunit_revision = res.get('revision')
         self.current_run_body = body
 
@@ -615,12 +635,19 @@ class MetadataWorker(threading.Thread):
     elif event_name == 'TEST_ENDED':
       test_class = event.get('className', '')
       test_name = event.get('testName', '')
+      run_name = (
+          event.get('runName')
+          or self.current_run_name
+          or getattr(self, 'last_run_name', '')
+      )
       module_name = (
-          self.current_module_name
+          event.get('moduleName')
+          or event.get('module')
+          or self.run_to_module_map.get(run_name)
+          or self.current_module_name
           or getattr(self, 'last_module_name', None)
           or 'Unknown Module'
       )
-      run_name = self.current_run_name or getattr(self, 'last_run_name', '')
       test_key = f'{module_name}#{run_name}#{test_class}#{test_name}'
       if test_key in self.seen_test_results:
         self.current_test_status = None
@@ -634,14 +661,14 @@ class MetadataWorker(threading.Thread):
       trace = event.get('trace') or getattr(self, 'current_test_trace', None)
       self.current_test_trace = None
 
-      module_name = (
-          self.current_module_name
-          or getattr(self, 'last_module_name', None)
-          or 'Unknown Module'
+      target_workunit_id = (
+          self.run_to_workunit_map.get(run_name)
+          or self.module_workunit_map.get(module_name)
+          or self.current_workunit_id
       )
       body = {
           'invocationId': invocation_id,
-          'workUnitId': self.current_workunit_id,
+          'workUnitId': target_workunit_id,
           'testStatus': status,
           'testIdentifier': {
               'module': module_name,
