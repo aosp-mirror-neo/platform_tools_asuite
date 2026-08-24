@@ -651,6 +651,55 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     calls = [mock.call.process_event(EVENTS_NORMAL[0][0], EVENTS_NORMAL[0][1])]
     mock_pe.assert_has_calls(calls)
 
+  def test_process_connection_daemon_socket_filtering_and_enrichment(self):
+    """Test that _process_connection filters events by socket role."""
+    mock_pe = mock.create_autospec(event_handler.EventHandler)
+    mock_pe.PRIMARY_SOCKET_EVENTS = event_handler.PRIMARY_SOCKET_EVENTS
+    mock_pe.state = {
+        'current_group': 'x86_64 adb_test',
+        'test_run_name': 'x86_64 adb_test',
+    }
+    mock_socket = mock.Mock()
+    mock_daemon_client = mock.Mock()
+
+    # 1. Primary socket: should forward INVOCATION_STARTED but drop TEST_STARTED
+    mock_pe.is_primary = True
+    inv_event = 'INVOCATION_STARTED {"start_time": 1000}\n'
+    test_event = 'TEST_STARTED {"className": "TestA", "testName": "test1"}\n'
+    mock_socket.recv.side_effect = [inv_event, test_event, '']
+    data_map = {mock_socket: ''}
+    self.tr._process_connection(
+        data_map, mock_socket, mock_pe, daemon_client=mock_daemon_client
+    )
+    self.tr._process_connection(
+        data_map, mock_socket, mock_pe, daemon_client=mock_daemon_client
+    )
+
+    # Verify only INVOCATION_STARTED was sent over primary socket
+    self.assertEqual(mock_daemon_client.send_event.call_count, 1)
+    sent_data = mock_daemon_client.send_event.call_args[0][0].decode('utf-8')
+    self.assertTrue(sent_data.startswith('INVOCATION_STARTED'))
+
+    # 2. Secondary socket: should forward TEST_STARTED and enrich with metadata
+    mock_daemon_client.reset_mock()
+    mock_pe.is_primary = False
+    mock_socket.recv.side_effect = [inv_event, test_event, '']
+    data_map = {mock_socket: ''}
+    self.tr._process_connection(
+        data_map, mock_socket, mock_pe, daemon_client=mock_daemon_client
+    )
+    self.tr._process_connection(
+        data_map, mock_socket, mock_pe, daemon_client=mock_daemon_client
+    )
+
+    # Verify only TEST_STARTED was sent and it was enriched
+    self.assertEqual(mock_daemon_client.send_event.call_count, 1)
+    sent_data = mock_daemon_client.send_event.call_args[0][0].decode('utf-8')
+    self.assertTrue(sent_data.startswith('TEST_STARTED'))
+    payload = json.loads(sent_data.split(' ', 1)[1])
+    self.assertEqual(payload['moduleName'], 'x86_64 adb_test')
+    self.assertEqual(payload['runName'], 'x86_64 adb_test')
+
   @mock.patch.object(
       atf_tr.AtestTradefedTestRunner,
       '_is_all_tests_parameter_auto_enabled',

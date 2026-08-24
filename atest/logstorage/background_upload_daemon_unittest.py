@@ -512,6 +512,69 @@ class BackgroundUploadDaemonUnittests(unittest.TestCase):
         'WU_ROOT',
     )
 
+  def test_process_event_multi_module_isolation_and_deduplication(self):
+    """Test that tests in multi-module runs route to their respective WorkUnits and deduplicate."""
+    mock_client = mock.Mock()
+    mock_client.insert_work_unit.side_effect = [
+        {'id': 'WU_MOD_ADB'},
+        {'id': 'WU_RUN_ADB'},
+        {'id': 'WU_MOD_HELLO'},
+        {'id': 'WU_RUN_HELLO'},
+    ]
+    worker = background_upload_daemon.MetadataWorker(mock.Mock())
+    worker.client = mock_client
+
+    # Module 1 (adb_test) starts and finishes its runner
+    worker._process_event(
+        'TEST_RUN_STARTED {"runName": "x86_64 adb_test"}', 'I123', 'WU_ROOT'
+    )
+    worker._process_event('TEST_RUN_ENDED {}', 'I123', 'WU_ROOT')
+    worker._process_event('TEST_MODULE_ENDED {}', 'I123', 'WU_ROOT')
+
+    # Module 2 (hello_world_test) starts and finishes its runner
+    worker._process_event(
+        'TEST_RUN_STARTED {"runName": "x86_64 hello_world_test"}',
+        'I123',
+        'WU_ROOT',
+    )
+    worker._process_event('TEST_RUN_ENDED {}', 'I123', 'WU_ROOT')
+    worker._process_event('TEST_MODULE_ENDED {}', 'I123', 'WU_ROOT')
+
+    # Delayed test from Module 1 arrives with explicit moduleName and runName
+    adb_test_json = json.dumps({
+        'moduleName': 'x86_64 adb_test',
+        'runName': 'x86_64 adb_test',
+        'className': 'LocalSocketTest',
+        'testName': 'test_socket',
+    })
+    worker._process_event(f'TEST_STARTED {adb_test_json}', 'I123', 'WU_ROOT')
+    worker._process_event(f'TEST_ENDED {adb_test_json}', 'I123', 'WU_ROOT')
+
+    # Test from Module 2 arrives
+    hello_test_json = json.dumps({
+        'moduleName': 'x86_64 hello_world_test',
+        'runName': 'x86_64 hello_world_test',
+        'className': 'HelloWorldTest',
+        'testName': 'test_print',
+    })
+    worker._process_event(f'TEST_STARTED {hello_test_json}', 'I123', 'WU_ROOT')
+    worker._process_event(f'TEST_ENDED {hello_test_json}', 'I123', 'WU_ROOT')
+
+    # Duplicate emission of Module 1 test arrives
+    worker._process_event(f'TEST_STARTED {adb_test_json}', 'I123', 'WU_ROOT')
+    worker._process_event(f'TEST_ENDED {adb_test_json}', 'I123', 'WU_ROOT')
+
+    self.assertEqual(len(worker.test_results_buffer), 2)
+    adb_result = worker.test_results_buffer[0]
+    self.assertEqual(adb_result['workUnitId'], 'WU_RUN_ADB')
+    self.assertEqual(adb_result['testIdentifier']['module'], 'x86_64 adb_test')
+
+    hello_result = worker.test_results_buffer[1]
+    self.assertEqual(hello_result['workUnitId'], 'WU_RUN_HELLO')
+    self.assertEqual(
+        hello_result['testIdentifier']['module'], 'x86_64 hello_world_test'
+    )
+
 
 if __name__ == '__main__':
   unittest.main()
