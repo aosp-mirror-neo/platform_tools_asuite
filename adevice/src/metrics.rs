@@ -14,7 +14,7 @@ use adevice_proto::user_log::adevice_log_event::WorkspaceType;
 use anyhow::{Result, anyhow};
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{PathBuf, absolute};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 use tracing::info;
@@ -63,25 +63,30 @@ fn is_agent_invocation_from_env(
     (Caller::HUMAN, None)
 }
 
-fn is_abfs(repo_path: &PathBuf) -> bool {
-    Command::new("abfsbox")
-        .arg("hash")
-        .arg(repo_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|r| r.success())
+fn parent_has_child(path: &PathBuf, child: &str, is_dir: bool) -> bool {
+    if let Ok(mut abs_path) = absolute(path) {
+        loop {
+            if let Ok(meta) = abs_path.join(child).metadata() {
+                return meta.is_dir() == is_dir;
+            }
+            if !abs_path.pop() {
+                return false;
+            }
+        }
+    }
+    false
 }
 
 fn current_workspace_type() -> WorkspaceType {
     if let Ok(cwd) = env::current_dir() {
-        if is_abfs(&cwd) {
+        if parent_has_child(&cwd, ".abfs.ws", false) {
             WorkspaceType::ABFS
         } else if cwd.starts_with("/google/cog/") {
             WorkspaceType::COG
-        } else {
+        } else if parent_has_child(&cwd, ".repo", true) {
             WorkspaceType::LOCAL_GIT
+        } else {
+            WorkspaceType::WORKSPACE_TYPE_UNSPECIFIED
         }
     } else {
         WorkspaceType::WORKSPACE_TYPE_UNSPECIFIED
