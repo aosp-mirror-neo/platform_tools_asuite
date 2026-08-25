@@ -300,14 +300,6 @@ early_device_check = RolloutControlledFeature(
     randomization_type=_RandomizationType.BY_RUN_ID,
 )
 
-background_result_upload = RolloutControlledFeature(
-    name='Background result upload',
-    owners=['asaidak@google.com'] + _get_atest_owners(),
-    rollout_percentage=100,
-    env_control_flag='BACKGROUND_RESULT_UPLOAD',
-    feature_id=8,
-)
-
 fast_run_banner_display = RolloutControlledFeature(
     name='Fast run banner display',
     rollout_percentage=100,
