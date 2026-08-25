@@ -323,7 +323,7 @@ def extract_selected_tests(
     tests: Iterable,
     default_all=False,
     name_func=lambda x: x,
-    target_test_identifier=None,
+    target_test_identifier: str | None = None,
 ) -> List[str]:
   """Extract the test path from the tests.
 
@@ -341,6 +341,7 @@ def extract_selected_tests(
       name_func: A function that returns the name of the test. This is used to
         sort the tests and print them out in the menu. Default is the identity
         function (lambda x: x).
+      target_test_identifier: The test name or identifier being disambiguated.
 
   Returns:
       A string list of paths.
@@ -349,6 +350,31 @@ def extract_selected_tests(
   count = len(tests)
   if default_all or count <= 1:
     return tests if count else None
+
+  if atest_utils.is_agentic_invocation():
+    if target_test_identifier:
+      header = (
+          f"Ambiguous test target '{target_test_identifier}'. Found {count}"
+          ' matching candidates:'
+      )
+    else:
+      header = f'Ambiguous test target. Found {count} matching candidates:'
+    atest_utils.colorful_print(header, constants.MAGENTA)
+    for t in tests:
+      name = name_func(t)
+      cmd = (
+          f'atest {name}:{target_test_identifier}'
+          if target_test_identifier
+          else f'atest {name}'
+      )
+      print(f'  - {cmd}')
+    atest_utils.colorful_print(
+        '\nError: Ambiguous test target in non-interactive agent environment.\n'
+        'Please re-run atest using one of the qualified commands above.',
+        constants.RED,
+    )
+    metrics_utils.send_exit_event(ExitCode.TEST_NOT_FOUND)
+    sys.exit(ExitCode.TEST_NOT_FOUND)
 
   extracted_tests = set()
   auxiliary_menu = [f'{_ALL_OPTION}: All', f'{_CANCEL_OPTION}: Cancel']

@@ -126,6 +126,60 @@ def is_agent_invocation(invoker_info_name=None, invoker_info_session_id=None):
   return internal_user_log_pb2.AtestLogEventInternal.HUMAN, None
 
 
+def is_abfs_workspace(repo_path):
+  """Checks if repo_path is located within an ABFS workspace.
+
+  Args:
+      repo_path: A path to check.
+
+  Returns:
+      True if repo_path is located within an ABFS workspace, False otherwise.
+  """
+  cur = os.path.abspath(repo_path)
+  while True:
+    if os.path.isdir(os.path.join(cur, '.abfs.ws')):
+      return True
+    parent = os.path.dirname(cur)
+    if parent == cur:
+      return False
+    cur = parent
+
+
+def is_repo_workspace(repo_path):
+  """Checks if repo_path is located within a repo workspace.
+
+  Args:
+      repo_path: A path to check.
+
+  Returns:
+      True if repo_path is located within a repo workspace, False otherwise.
+  """
+  cur = os.path.abspath(repo_path)
+  while True:
+    if os.path.isdir(os.path.join(cur, '.repo')):
+      return True
+    parent = os.path.dirname(cur)
+    if parent == cur:
+      return False
+    cur = parent
+
+
+def current_workspace_type():
+  """Returns the type of the current workspace.
+
+  Returns:
+      The type of the current workspace.
+  """
+  cwd = os.getcwd()
+  if is_abfs_workspace(cwd):
+    return internal_user_log_pb2.AtestLogEventInternal.ABFS
+  if cwd.startswith('/google/cog/'):
+    return internal_user_log_pb2.AtestLogEventInternal.COG
+  if is_repo_workspace(cwd):
+    return internal_user_log_pb2.AtestLogEventInternal.LOCAL_GIT
+  return internal_user_log_pb2.AtestLogEventInternal.WORKSPACE_TYPE_UNSPECIFIED
+
+
 class MetricsBase:
   """Class for separating allowed fields and sending metric."""
 
@@ -186,6 +240,7 @@ class MetricsBase:
       params['caller'] = caller
       if session_id:
         params['session_id'] = session_id
+      params['workspace_type'] = current_workspace_type()
     log_event = cls._build_full_event(ATEST_EVENTS[cls.user_type](**params))
     cls.cc.log(log_event)
     return cls.cc

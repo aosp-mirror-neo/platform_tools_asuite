@@ -5,6 +5,83 @@ message Duration {
   required int32 nanos = 2;
 }
 
+message PartitionFlashStat {
+  optional string partition_name = 1;
+  optional int64 payload_bytes = 2;
+  optional int64 duration_ms = 3;
+}
+
+message FlashContext {
+  enum BuildSource {
+    BUILD_SOURCE_UNSPECIFIED = 0;
+    BUILD_SOURCE_LOCAL_OUT_DIR = 1;
+    BUILD_SOURCE_CLOUD_ANDROID_BUILD = 2;
+    BUILD_SOURCE_REMOTE_RSYNC = 3;
+    BUILD_SOURCE_LOCAL_CACHE = 4;
+  }
+
+  enum ConnectionType {
+    CONNECTION_TYPE_UNSPECIFIED = 0;
+    CONNECTION_TYPE_USB_HIGH_SPEED = 1;
+    CONNECTION_TYPE_USB_SUPER_SPEED = 2;
+    CONNECTION_TYPE_USB_SUPER_SPEED_PLUS = 3;
+    CONNECTION_TYPE_TCP_DIRECT = 4;
+    CONNECTION_TYPE_TCP_PONTIS_FORWARDED = 5;
+    CONNECTION_TYPE_WEB_USB = 6;
+    CONNECTION_TYPE_VIRTUAL_VSOCK = 7;
+  }
+
+  enum InitialDeviceState {
+    INITIAL_DEVICE_STATE_UNSPECIFIED = 0;
+    INITIAL_DEVICE_STATE_ADB_ONLINE = 1;
+    INITIAL_DEVICE_STATE_BOOTLOADER = 2;
+    INITIAL_DEVICE_STATE_FASTBOOTD = 3;
+    INITIAL_DEVICE_STATE_RECOVERY = 4;
+    INITIAL_DEVICE_STATE_DISCONNECTED = 5;
+  }
+
+  enum FlashType {
+    FLASH_TYPE_UNSPECIFIED = 0;
+    FLASH_TYPE_FULL = 1;
+    FLASH_TYPE_INCREMENTAL = 2;
+    FLASH_TYPE_PARTIAL = 3;
+    FLASH_TYPE_ADEVICE_SYNC = 4;
+    FLASH_TYPE_DSU = 5;
+  }
+
+  enum FlashErrorCode {
+    FLASH_ERROR_NONE = 0;
+    FLASH_ERROR_DEVICE_TIMEOUT = 1;
+    FLASH_ERROR_USB_DISCONNECT = 2;
+    FLASH_ERROR_DEVICE_UNAUTHORIZED = 3;
+    FLASH_ERROR_IMAGE_MISSING = 4;
+    FLASH_ERROR_BOOTLOADER_LOCKED = 5;
+    FLASH_ERROR_FASTBOOT_COMMAND_FAILED = 6;
+    FLASH_ERROR_USER_CANCELLED = 7;
+    FLASH_ERROR_OTHER = 99;
+  }
+
+  optional string device_target = 1;
+  optional BuildSource build_source = 2;
+  optional ConnectionType connection_type = 3;
+  optional InitialDeviceState initial_device_state = 4;
+  optional FlashType flash_type = 5;
+  optional bool wipe_userdata = 6;
+  optional int64 total_payload_bytes = 7;
+
+  optional int64 wrapper_overhead_duration_ms = 8;
+  optional int64 artifact_preparation_duration_ms = 9;
+  optional int64 state_transition_duration_ms = 10;
+  optional int64 partition_flash_duration_ms = 11;
+  optional int64 boot_completed_duration_ms = 12;
+
+  optional bool is_boot_completion_tracked = 13;
+  optional FlashErrorCode error_code = 14;
+  repeated PartitionFlashStat partition_flash_stats = 15;
+  optional string fastboot_version = 16;
+  optional string device_hardware_hash = 17;
+}
+
 // Proto used by Adevice Tool for Users
 message AdeviceLogEvent {
   // ------------------------
@@ -66,4 +143,7 @@ message AdeviceLogEvent {
   }
 
   optional WorkspaceType workspace_type = 9;
+
+  // FlashContext shared across inner-loop flashing tools (adevice, flashall, fastboot)
+  optional FlashContext flash_context = 10;
 }

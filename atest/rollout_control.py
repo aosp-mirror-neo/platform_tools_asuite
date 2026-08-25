@@ -39,9 +39,11 @@ class _RandomizationType(enum.Enum):
 
   # Deterministic by user, i.e. same user always gets the same enablement.
   BY_USER = enum.auto()
-  # Deterministic by user and day, i.e. same user gets same enablement on the same day.
+  # Deterministic by user and day, i.e. same user gets same enablement on the
+  # same day.
   BY_USER_DAILY = enum.auto()
-  # Randomized based on the atest run_id, applicable to all features uniformly per run.
+  # Randomized based on the atest run_id, applicable to all features uniformly
+  # per run.
   BY_RUN_ID = enum.auto()
 
 
@@ -53,7 +55,7 @@ def _get_atest_owners() -> list[str]:
     build_top = pathlib.Path(os.environ.get(constants.ANDROID_BUILD_TOP, ''))
     if not build_top or not build_top.exists():
       return []
-    path = build_top / 'tools' / 'asuite' / 'atest' / 'OWNERS'
+    path = build_top / 'tools' / 'asuite' / 'atest' / filename
     if not path.exists():
       return []
     try:
@@ -311,23 +313,6 @@ fast_run_banner_display = RolloutControlledFeature(
     rollout_percentage=100,
     env_control_flag='FAST_RUN_BANNER_DISPLAY',
     feature_id=9,
-)
-
-write_to_ants_v4 = RolloutControlledFeature(
-    name='Write to AnTS V4 instead of AnTS V3',
-    rollout_percentage=100,
-    env_control_flag='WRITE_TO_ANTS_V4',
-    feature_id=10,
-    randomization_type=_RandomizationType.BY_RUN_ID,
-    print_message='Uploading test results directly to AnTS V4.',
-)
-
-ants_v4_source_of_truth = RolloutControlledFeature(
-    name='Use AnTS V4 as source of truth for read methods',
-    rollout_percentage=100,
-    env_control_flag='ANTS_V4_SOURCE_OF_TRUTH',
-    feature_id=11,
-    randomization_type=_RandomizationType.BY_RUN_ID,
 )
 
 use_build_api_v4 = RolloutControlledFeature(

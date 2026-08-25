@@ -47,7 +47,6 @@ from atest.test_finders import test_finder_utils
 from atest.test_finders.smart_test_finder import smart_test_finder
 from pyfakefs import fake_filesystem_unittest
 
-
 # TEST_MAPPING related consts
 TEST_MAPPING_TOP_DIR = os.path.join(uc.TEST_DATA_DIR, 'test_mapping')
 TEST_MAPPING_DIR = os.path.join(TEST_MAPPING_TOP_DIR, 'folder1')
@@ -525,12 +524,21 @@ class CLITranslatorUnittests(unittest.TestCase):
     self.assertEqual(expected, tests)
     self.assertEqual(expected_all_tests, all_tests)
 
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=False)
   @mock.patch('builtins.input', return_value='', autospec=True)
-  def test_confirm_running(self, mock_input):
+  def test_confirm_running(self, mock_input, _mock_agent):
     """Test _confirm_running method."""
     self.assertTrue(self.ctr._confirm_running([TEST_1]))
     mock_input.return_value = 'N'
     self.assertFalse(self.ctr._confirm_running([TEST_2]))
+
+  @mock.patch('sys.stdout', new_callable=StringIO)
+  @mock.patch.object(atest_utils, 'is_agentic_invocation', return_value=True)
+  def test_confirm_running_agent(self, _mock_agent, mock_stdout):
+    """Test _confirm_running returns False and prints suggestion in agent mode."""
+    self.assertFalse(self.ctr._confirm_running([TEST_1]))
+    output = mock_stdout.getvalue()
+    self.assertIn(f'Did you mean:\n  - atest {TEST_1}', output)
 
   def test_print_fuzzy_searching_results(self):
     """Test _print_fuzzy_searching_results"""

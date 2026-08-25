@@ -23,9 +23,6 @@ import subprocess
 import sys
 from atest import atest_enum
 from atest import constants
-from atest import rollout_control
-from atest.logstorage import ants_v4_client
-from atest.logstorage import ants_v4_helper
 from atest.logstorage import atest_gcp_utils
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
@@ -34,7 +31,6 @@ from atest.tf_proto import invocation_context_pb2
 # Import Tradefed Proto modules
 # These are generated from tradefed/proto/test_record.proto
 from atest.tf_proto import test_record_pb2
-from googleapiclient import http
 
 
 class ReplayEngine:
@@ -60,8 +56,6 @@ class ReplayEngine:
     self._build_target = build_target
 
     self._client = None
-    self._client_legacy = None
-    self._legacy_test_result_id = None
     self._invocation_data = None
     self._uploaded_artifacts = {}  # logical name -> resourceId
     self._uploaded_physical_paths = set()  # Resolved absolute paths
@@ -106,11 +100,6 @@ class ReplayEngine:
 
     self._creds = creds
     self._client = logstorage_utils.BuildClient(creds)
-    self._client_legacy = logstorage_utils.BuildClient(
-        creds,
-        api_version=constants.STORAGE_API_VERSION_LEGACY,
-        url=constants.DISCOVERY_SERVICE_LEGACY,
-    )
 
     # If IDs weren't passed, we'd have to create them, but now we expect them.
     if not self._invocation_id:
@@ -124,23 +113,8 @@ class ReplayEngine:
       self._local_build_id = self._invocation_data.build_id
       self._build_target = self._invocation_data.build_target
     else:
-      # Fetch existing invocation data to have primaryBuild info for legacy
-      # calls.
+      # Fetch existing invocation data.
       self._invocation_data = self._client.get_invocation(self._invocation_id)
-
-    # V4 Dual Read & Comparison
-    try:
-      if hasattr(self, '_creds') and self._creds:
-        v4_client = ants_v4_client.AntsV4Client(creds=self._creds)
-        retrieved_inv = v4_client.get_invocation(self._invocation_id)
-        ants_v4_helper.compare_invocation_responses(
-            self._invocation_id, self._invocation_data, retrieved_inv
-        )
-    except Exception as shadow_e:  # pylint: disable=broad-exception-caught
-      logging.warning(
-          '[AnTS V4 Shadow Error] Failed to shadow or compare Invocation: %s',
-          shadow_e,
-      )
 
   def _complete_invocation(self):
     """Finalize the invocation in AnTS."""
@@ -214,9 +188,7 @@ class ReplayEngine:
             'description': f'Module: {current_module_name}',
             'type': 'TF_MODULE',
         }
-        # V4 Shadowing
-        ants_v4_helper.log_shadow_workunit_insert(wu_body)
-        res = self._client.client.workunit().insert(body=wu_body).execute()
+        res = self._client.insert_work_unit(wu_body)
         current_workunit_id = res['id']
       except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error(
@@ -230,9 +202,7 @@ class ReplayEngine:
           'description': f'Run: {record.test_record_id}',
           'type': 'TF_TEST_RUN',
       }
-      # V4 Shadowing
-      ants_v4_helper.log_shadow_workunit_insert(wu_body)
-      res = self._client.client.workunit().insert(body=wu_body).execute()
+      res = self._client.insert_work_unit(wu_body)
       current_workunit_id = res['id']
     else:
       # Test Level
@@ -310,11 +280,6 @@ class ReplayEngine:
           ]
       }
 
-      # V4 Shadowing
-      ants_v4_helper.log_shadow_testresult_batchinsert(
-          self._test_results_buffer
-      )
-
       self._client.batch_insert_test_results(batch_body)
 
       self._test_results_buffer = []
@@ -323,7 +288,6 @@ class ReplayEngine:
       # Fallback to individual inserts if batch fails
       for tr in self._test_results_buffer:
         try:
-          ants_v4_helper.log_shadow_testresult_insert(tr)
           self._client.insert_test_result(tr)
         except Exception as e2:  # pylint: disable=broad-exception-caught
           logging.error(
@@ -417,70 +381,19 @@ class ReplayEngine:
         timestamp = int(os.path.getmtime(log_path))
         resource_id = f'{log_path.stem}_{timestamp}{log_path.suffix}'
 
-      if rollout_control.write_to_ants_v4.is_enabled():
-        try:
-          self._client.upload_test_artifact(
-              resource_id=resource_id,
-              invocation_id=self._invocation_id,
-              work_unit_id=workunit_id or self._workunit_id,
-              artifact_path=log_path,
-              metadata=metadata,
-          )
-          self._uploaded_artifacts[log_name] = resource_id
-          self._uploaded_physical_paths.add(log_path.resolve())
-          metrics.LocalDetectEvent(
-              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
-              result=2,
-          )
-          return resource_id
-        except Exception as e:  # pylint: disable=broad-exception-caught
-          err_str = str(e).lower()
-          if (
-              'alreadyexists' in err_str
-              or 'status 409' in err_str
-              or 'aborted' in err_str
-          ):
-            logging.error(
-                '[AnTS V4] ReplayEngine upload_log state conflict: %s', e
-            )
-            raise
-          logging.error(
-              '[AnTS V4 Fallback] ReplayEngine upload_log failed: %s. Falling'
-              ' back to V3.',
-              e,
-          )
-          metrics.LocalDetectEvent(
-              detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
-              result=1,
-          )
-
-      if not self._legacy_test_result_id:
-        self._legacy_test_result_id = (
-            self._client_legacy.client.testresult()
-            .insert(
-                buildId=self._invocation_data.build_id,
-                target=self._invocation_data.build_target,
-                attemptId='latest',
-                body={'status': 'completePass'},
-            )
-            .execute()['id']
-        )
-
-      # The v3 API uses update for both initial upload and association updates
-      ants_v4_helper.log_shadow_testartifact_update(
-          resource_id=resource_id, artifact_dict=metadata
+      self._client.upload_test_artifact(
+          resource_id=resource_id,
+          invocation_id=self._invocation_id,
+          work_unit_id=workunit_id or self._workunit_id,
+          artifact_path=log_path,
+          metadata=metadata,
       )
-      self._client.client.testartifact().update(
-          resourceId=resource_id,
-          invocationId=self._invocation_id,
-          workUnitId=workunit_id or self._workunit_id,
-          body=metadata,
-          legacyTestResultId=self._legacy_test_result_id,
-          media_body=http.MediaFileUpload(log_path),
-      ).execute(num_retries=3)
-
       self._uploaded_artifacts[log_name] = resource_id
       self._uploaded_physical_paths.add(log_path.resolve())
+      metrics.LocalDetectEvent(
+          detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
+          result=2,
+      )
       return resource_id
     except Exception as e:  # pylint: disable=broad-exception-caught
       logging.error('Failed to upload/associate log %s: %s', log_path, e)
