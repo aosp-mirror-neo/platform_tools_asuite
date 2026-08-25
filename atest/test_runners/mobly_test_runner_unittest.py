@@ -166,59 +166,20 @@ class AntsTestResultUploaderUnittests(unittest.TestCase):
     self.uploader.add_result_link(reporter)
     self.assertEqual(reporter.test_result_link, ['link:I00001'])
 
-  @mock.patch(
-      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=True
-  )
   @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
-  def test_upload_test_artifacts_v4_enabled(self, mock_walk, mock_is_enabled):
-    """Tests directly uploading test artifacts via V4 without legacy V3 test result creation."""
+  def test_upload_test_artifacts(self, _mock_walk):
+    """Tests directly uploading test artifacts."""
     self.uploader._invocation = {
         'invocationId': 'I00001',
         'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
     }
-    self.uploader._legacy_client = mock.MagicMock()
     self.uploader.upload_test_artifacts('/log/dir')
 
     self.uploader._build_client.upload_test_artifact.assert_called_once()
-    self.uploader._legacy_client.client.testresult().insert.assert_not_called()
 
-  @mock.patch(
-      'atest.mobly.test_result_uploaders.ants_test_result_uploader.http.MediaFileUpload'
-  )
-  @mock.patch(
-      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=False
-  )
   @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
-  def test_upload_test_artifacts_v3_disabled(
-      self, mock_walk, mock_is_enabled, mock_media
-  ):
-    """Tests uploading test artifacts using V3 Scotty when V4 flag is disabled."""
-    self.uploader._invocation = {
-        'invocationId': 'I00001',
-        'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
-    }
-    self.uploader._legacy_client = mock.MagicMock()
-    self.uploader._legacy_client.client.testresult().insert.return_value.execute.return_value = {
-        'id': 'legacy-res-123'
-    }
-
-    self.uploader.upload_test_artifacts('/log/dir')
-
-    self.uploader._build_client.upload_test_artifact.assert_not_called()
-    self.uploader._legacy_client.client.testresult().insert.assert_called_once()
-    self.uploader._build_client.client.testartifact().update.assert_called_once()
-
-  @mock.patch(
-      'atest.mobly.test_result_uploaders.ants_test_result_uploader.http.MediaFileUpload'
-  )
-  @mock.patch(
-      'atest.rollout_control.write_to_ants_v4.is_enabled', return_value=True
-  )
-  @mock.patch('os.walk', return_value=[('/log/dir', [], ['test.log'])])
-  def test_upload_test_artifacts_v4_fallback_to_v3(
-      self, mock_walk, mock_is_enabled, mock_media
-  ):
-    """Tests falling back to V3 Scotty upload when direct V4 test artifact upload fails."""
+  def test_upload_test_artifacts_error_handled(self, _mock_walk):
+    """Tests handling error during test artifact upload gracefully."""
     self.uploader._invocation = {
         'invocationId': 'I00001',
         'primaryBuild': {'buildId': 'B001', 'buildTarget': 'target01'},
@@ -226,16 +187,10 @@ class AntsTestResultUploaderUnittests(unittest.TestCase):
     self.uploader._build_client.upload_test_artifact.side_effect = Exception(
         '500 Server Error'
     )
-    self.uploader._legacy_client = mock.MagicMock()
-    self.uploader._legacy_client.client.testresult().insert.return_value.execute.return_value = {
-        'id': 'fallback-res-123'
-    }
-
+    # Should not raise exception
     self.uploader.upload_test_artifacts('/log/dir')
 
     self.uploader._build_client.upload_test_artifact.assert_called_once()
-    self.uploader._legacy_client.client.testresult().insert.assert_called_once()
-    self.uploader._build_client.client.testartifact().update.assert_called_once()
 
 
 class ResultDBUploaderUnittests(unittest.TestCase):

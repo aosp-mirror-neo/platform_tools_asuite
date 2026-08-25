@@ -27,12 +27,8 @@ import sys
 from typing import Callable
 from atest import atest_enum
 from atest import constants
-from atest import rollout_control
-from atest.logstorage import ants_v4_helper
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
-from googleapiclient import errors
-from googleapiclient import http
 
 _ENABLE_ATEST_LOG_UPLOADING_ENV_KEY = 'ENABLE_ATEST_LOG_UPLOADING'
 
@@ -43,34 +39,10 @@ class _SimpleUploadingClient:
   def __init__(self, atest_run_id: str):
     self._atest_run_id = atest_run_id
     self._client = None
-    self._client_legacy = None
     self._invocation_id = None
     self._workunit_id = None
-    self._legacy_test_result_id = None
     self._invocation_data = None
     self._creds = None
-
-  def _init_legacy_test_result(self) -> str:
-    if not self._client_legacy:
-      self._client_legacy = logstorage_utils.BuildClient(
-          self._creds,
-          api_version=constants.STORAGE_API_VERSION_LEGACY,
-          url=constants.DISCOVERY_SERVICE_LEGACY,
-      )
-    if not self._legacy_test_result_id:
-      self._legacy_test_result_id = (
-          self._client_legacy.client.testresult()
-          .insert(
-              buildId=self._invocation_data['primaryBuild']['buildId'],
-              target=self._invocation_data['primaryBuild']['buildTarget'],
-              attemptId='latest',
-              body={
-                  'status': 'completePass',
-              },
-          )
-          .execute()['id']
-      )
-    return self._legacy_test_result_id
 
   def initialize_invocation(self):
     """Initialize internal build clients and get invocation ID from AnTS."""
@@ -83,9 +55,6 @@ class _SimpleUploadingClient:
 
     self._invocation_id = configuration[constants.INVOCATION_ID]
     self._workunit_id = configuration[constants.WORKUNIT_ID]
-
-    if not rollout_control.write_to_ants_v4.is_enabled():
-      self._init_legacy_test_result()
 
     logging.debug(
         'Initialized AnTS invocation: http://ab/%s', self._invocation_id
@@ -104,7 +73,7 @@ class _SimpleUploadingClient:
       resource_id: str,
       metadata: dict[str, str],
       artifact_path: pathlib.Path,
-      num_of_retries,
+      num_of_retries: int = 3,
   ) -> None:
     """Upload an artifact to AnTS with retries.
 
@@ -115,17 +84,12 @@ class _SimpleUploadingClient:
           values to it.
         artifact_path: The path of the artifact file
         num_of_retries: Number of retries when the upload request failed
-
-    Raises:
-        errors.HttpError: When the upload failed.
     """
     metadata['invocationId'] = self._invocation_id
     metadata['workUnitId'] = self._workunit_id
 
-    ants_v4_helper.log_shadow_testartifact_update(
-        resource_id=resource_id, artifact_dict=metadata
-    )
-    if rollout_control.write_to_ants_v4.is_enabled():
+    max_attempts = max(1, num_of_retries)
+    for attempt in range(1, max_attempts + 1):
       try:
         self._client.upload_test_artifact(
             resource_id=resource_id,
@@ -143,46 +107,15 @@ class _SimpleUploadingClient:
         )
         return
       except Exception as e:  # pylint: disable=broad-exception-caught
-        err_str = str(e).lower()
-        if (
-            'alreadyexists' in err_str
-            or 'status 409' in err_str
-            or 'aborted' in err_str
-        ):
-          logging.error(
-              '[AnTS V4] upload_test_artifact encountered state conflict before'
-              ' failing: %s',
-              e,
-          )
+        if attempt == max_attempts:
           raise
-        logging.error(
-            '[AnTS V4 Fallback] upload_test_artifact failed with %s. Falling'
-            ' back to V3.',
+        logging.warning(
+            'Failed to upload test artifact %s (attempt %d/%d): %s. Retrying...',
+            resource_id,
+            attempt,
+            max_attempts,
             e,
         )
-        metrics.LocalDetectEvent(
-            detect_type=atest_enum.DetectType.ANTS_V4_TEST_ARTIFACT_UPDATE_WRITE,
-            result=1,
-        )
-        legacy_id = self._init_legacy_test_result()
-        self._client.client.testartifact().update(
-            resourceId=resource_id,
-            invocationId=self._invocation_id,
-            workUnitId=self._workunit_id,
-            body=metadata,
-            legacyTestResultId=legacy_id,
-            media_body=http.MediaFileUpload(artifact_path),
-        ).execute(num_retries=num_of_retries)
-    else:
-      legacy_id = self._init_legacy_test_result()
-      self._client.client.testartifact().update(
-          resourceId=resource_id,
-          invocationId=self._invocation_id,
-          workUnitId=self._workunit_id,
-          body=metadata,
-          legacyTestResultId=legacy_id,
-          media_body=http.MediaFileUpload(artifact_path),
-      ).execute(num_retries=num_of_retries)
 
 
 class _LogUploadSession:
@@ -252,7 +185,7 @@ class _LogUploadSession:
           artifact_path,
           file_upload_retires,
       )
-    except errors.HttpError as e:
+    except Exception as e:
       # Upload error may happen due to temporary network issue. We log down
       # an error but do stop the upload loop so that other files may gets
       # uploaded when the network recover.

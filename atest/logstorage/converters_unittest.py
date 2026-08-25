@@ -169,28 +169,12 @@ class ConvertersTest(unittest.TestCase):
     self.assertEqual(v4_dict['invocationId'], 'inv-123')
     self.assertEqual(v4_dict.get('runner'), 'atest')
 
-  def test_to_v3_invocation_dict(self):
-    v4_dict_snake = {'invocation_id': 'inv-456'}
-    v3_normalized = converters.to_v3_invocation_dict(v4_dict_snake)
-    self.assertEqual(v3_normalized.get('invocationId'), 'inv-456')
-    self.assertEqual(v3_normalized.get('invocation_id'), 'inv-456')
-
-    v4_dict_camel = {'invocationId': 'inv-789'}
-    v3_normalized_camel = converters.to_v3_invocation_dict(v4_dict_camel)
-    self.assertEqual(v3_normalized_camel.get('invocationId'), 'inv-789')
-
   def test_to_v4_work_unit_dict(self):
     v3_wu = {'id': 'wu-123', 'invocationId': 'inv-123', 'parentId': 'p-123'}
     v4_dict = converters.to_v4_work_unit_dict(v3_wu)
     self.assertIn('id', v4_dict)
     self.assertEqual(v4_dict['id'], 'wu-123')
     self.assertEqual(v4_dict.get('invocationId'), 'inv-123')
-
-  def test_to_v3_work_unit_dict(self):
-    v4_dict_snake = {'invocation_id': 'inv-123', 'parent_id': 'p-123'}
-    v3_normalized = converters.to_v3_work_unit_dict(v4_dict_snake)
-    self.assertEqual(v3_normalized.get('invocationId'), 'inv-123')
-    self.assertEqual(v3_normalized.get('parentId'), 'p-123')
 
   def test_to_v4_work_unit_preserves_revision(self):
     v3_wu = {
