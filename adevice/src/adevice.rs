@@ -176,8 +176,10 @@ pub fn adevice(
     let partitions =
         &validate_partitions(&product_out, &ninja_installed_files, &cli.global_options.partitions)?;
     // Filter to paths on any partitions.
-    ninja_installed_files
-        .retain(|nif| partitions.iter().any(|p| PathBuf::from(nif).starts_with(p)));
+    ninja_installed_files.retain(|nif| {
+        partitions.iter().any(|p| PathBuf::from(nif).starts_with(p))
+            && !is_ignored_path(Path::new(nif))
+    });
     debug!("Stale file tracking took {} millis", track_time.elapsed().as_millis());
     progress::update("Checking files on device");
     let mut device_tree: HashMap<PathBuf, FileMetadata> =
@@ -358,40 +360,62 @@ fn get_update_commands(
     //      We don't have a way to know if we are in this case or if the user
     //      ever did a `m droid`
 
+    let filtered_device_tree: HashMap<PathBuf, FileMetadata> = device_tree
+        .iter()
+        .filter(|(k, _)| !is_ignored_path(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let filtered_host_tree: HashMap<PathBuf, FileMetadata> = host_tree
+        .iter()
+        .filter(|(k, _)| !is_ignored_path(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let filtered_ninja_files: Vec<String> =
+        ninja_installed_files.iter().filter(|p| !is_ignored_path(Path::new(p))).cloned().collect();
+
     // We add implicit dirs up to the partition name to the tracked set so the set matches the staging set.
     let mut ninja_installed_dirs: HashSet<PathBuf> =
-        ninja_installed_files.iter().flat_map(|p| parents(p, partitions)).collect();
+        filtered_ninja_files.iter().flat_map(|p| parents(p, partitions)).collect();
     for p in partitions {
         ninja_installed_dirs.insert(PathBuf::from(p));
     }
 
     let tracked_set: HashSet<PathBuf> =
-        ninja_installed_files.iter().map(PathBuf::from).chain(ninja_installed_dirs).collect();
-    let host_set: HashSet<PathBuf> = host_tree.keys().map(PathBuf::clone).collect();
+        filtered_ninja_files.iter().map(PathBuf::from).chain(ninja_installed_dirs).collect();
+    let host_set: HashSet<PathBuf> = filtered_host_tree.keys().map(PathBuf::clone).collect();
 
     // Files that are in the tracked set but NOT in the build directory. These need
     // to be built.
     let needs_building: HashSet<&PathBuf> = tracked_set.difference(&host_set).collect();
+    let mut ignored_counts: HashMap<&'static str, usize> = HashMap::new();
+    let unique_ignored_paths: HashSet<&PathBuf> =
+        device_tree.keys().chain(host_tree.keys()).filter(|p| is_ignored_path(p)).collect();
+    for path in unique_ignored_paths {
+        if let Some(pattern) = ignored_pattern(path) {
+            *ignored_counts.entry(pattern).or_insert(0) += 1;
+        }
+    }
+
     let status_per_file = &collect_status_per_file(
         &tracked_set,
-        host_tree,
-        device_tree,
+        &filtered_host_tree,
+        &filtered_device_tree,
         &product_out,
         installed_packages,
         diff_mode,
     )?;
     progress::stop();
-    print_status(stdout, status_per_file, quiet)?;
+    print_status(stdout, status_per_file, &ignored_counts, quiet)?;
 
     // Restrict the host set down to the ones that are in the tracked set and not installed in the data partition.
-    let filtered_host_set: HashMap<PathBuf, FileMetadata> = host_tree
+    let filtered_host_set: HashMap<PathBuf, FileMetadata> = filtered_host_tree
         .iter()
         .filter_map(|(key, value)| {
             if tracked_set.contains(key) { Some((key.clone(), value.clone())) } else { None }
         })
         .collect();
 
-    let filtered_changes = fingerprint::diff(&filtered_host_set, device_tree, diff_mode);
+    let filtered_changes = fingerprint::diff(&filtered_host_set, &filtered_device_tree, diff_mode);
 
     // 1. Prevent pushing BCP files to non-eng builds.
     if let Some(variant) = target_build_variant {
@@ -555,6 +579,7 @@ impl PushState {
 fn print_status(
     stdout: &mut impl Write,
     files: &HashMap<PathBuf, PushState>,
+    ignored_counts: &HashMap<&'static str, usize>,
     quiet: bool,
 ) -> Result<()> {
     for state in [
@@ -566,6 +591,13 @@ fn print_status(
         // Skip APKInstalled, it is handleded in shadow_apk_check.
     ] {
         print_files_in_state(stdout, files, &state, quiet)?;
+    }
+    for (pattern, count) in ignored_counts.iter().sorted_by_key(|(p, _)| *p) {
+        debug!("{count} files under {pattern} were ignored due to being on an ignore list");
+        writeln!(
+            stdout,
+            "   ({count} files under {pattern} were ignored due to being on an ignore list)"
+        )?;
     }
     Ok(())
 }
@@ -844,6 +876,27 @@ fn is_unsafe_push(path: &Path) -> bool {
         }
         _ => false,
     }
+}
+
+/// Returns the ignored pattern description if the path is ignored, or None.
+pub fn ignored_pattern(path: &Path) -> Option<&'static str> {
+    let clean_path = path.strip_prefix("/").unwrap_or(path);
+    let components: Vec<&str> =
+        clean_path.components().map(|c| c.as_os_str().to_str().unwrap_or("")).collect();
+
+    match components.as_slice() {
+        // Ignore CarrierSettings directory and files on any partition (e.g. product/etc/CarrierSettings/*)
+        [_, "etc", "CarrierSettings", ..] | ["etc", "CarrierSettings", ..] => {
+            Some("/etc/CarrierSettings/")
+        }
+        _ => None,
+    }
+}
+
+/// Returns true if the path is an ignored file or directory that should not be tracked,
+/// updated, or cleaned by adevice (e.g. opaque prebuilt archives like CarrierSettings).
+pub fn is_ignored_path(path: &Path) -> bool {
+    ignored_pattern(path).is_some()
 }
 
 #[cfg(test)]
@@ -1548,6 +1601,99 @@ mod tests {
                 path
             );
         }
+    }
+
+    #[test]
+    fn test_is_ignored_path() {
+        let ignored_paths = vec![
+            "product/etc/CarrierSettings/carrier_list.pb",
+            "product/etc/CarrierSettings/others/test.pb",
+            "product/etc/CarrierSettings",
+            "system/etc/CarrierSettings/carrier_list.pb",
+            "/product/etc/CarrierSettings/carrier_list.pb",
+            "etc/CarrierSettings/carrier_list.pb",
+        ];
+        for path in ignored_paths {
+            assert!(is_ignored_path(&PathBuf::from(path)), "Expected ignored path for: {path}");
+        }
+
+        let non_ignored_paths = vec![
+            "system/etc/hosts",
+            "product/etc/security/cacerts",
+            "system/bin/audioserver",
+            "product/priv-app/CarrierConfig/CarrierConfig.apk",
+        ];
+        for path in non_ignored_paths {
+            assert!(
+                !is_ignored_path(&PathBuf::from(path)),
+                "Expected non-ignored path for: {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_ignored_carrier_settings_not_stale_or_cleaned() -> Result<()> {
+        let results = call_update(&FakeState {
+            device_data: &[
+                "product/etc/CarrierSettings/carrier_list.pb",
+                "product/etc/CarrierSettings/carrier_id_1.pb",
+            ],
+            host_data: &[
+                "product/etc/CarrierSettings/carrier_list.pb",
+                "product/etc/CarrierSettings/carrier_id_1.pb",
+            ],
+            tracked_set: &[],
+        })?;
+
+        assert_eq!(0, results.upserts.len());
+        assert_eq!(0, results.deletes.len());
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_status_shows_ignored_indicator() -> Result<()> {
+        let product_out = PathBuf::from("");
+        let installed_apks = HashSet::<String>::new();
+        let partitions = Vec::new();
+        let mut stdout = Vec::new();
+
+        let device_files = HashMap::from([
+            (
+                PathBuf::from("product/etc/CarrierSettings/carrier_list.pb"),
+                file_metadata("digest1"),
+            ),
+            (
+                PathBuf::from("product/etc/CarrierSettings/carrier_id_1.pb"),
+                file_metadata("digest2"),
+            ),
+        ]);
+        let host_files = HashMap::new();
+        let ninja_deps = vec![];
+
+        get_update_commands(
+            &device_files,
+            &host_files,
+            &ninja_deps,
+            product_out,
+            &installed_apks,
+            DiffMode::IgnorePermissions,
+            &partitions,
+            false,
+            false,
+            Some(100),
+            false,
+            None,
+            &mut stdout,
+        )?;
+
+        let output_str = String::from_utf8(stdout)?;
+        assert!(
+            output_str.contains(
+                "2 files under /etc/CarrierSettings/ were ignored due to being on an ignore list"
+            ),
+            "Actual output: {output_str}"
+        );
+        Ok(())
     }
 
     // TODO(rbraunstein): Add tests for collect_status_per_file after we decide on output.
