@@ -137,7 +137,7 @@ def is_abfs_workspace(repo_path):
   """
   cur = os.path.abspath(repo_path)
   while True:
-    if os.path.isdir(os.path.join(cur, '.abfs.ws')):
+    if os.path.exists(os.path.join(cur, '.abfs.ws')):
       return True
     parent = os.path.dirname(cur)
     if parent == cur:
