@@ -41,28 +41,15 @@ from atest import unittest_constants as uc
 from atest import unittest_utils
 from atest.acme import acme_utils
 
-try:
-  from atest.logstorage import background_uploader
-except ImportError:
-  from unittest import mock
-
-  background_uploader = mock.MagicMock()
 from atest.test_finders import test_finder_utils
 from atest.test_finders import test_info
-from atest.test_runner_invocation import TestRunnerInvocation
 from atest.test_runners import atest_tf_test_runner as atf_tr
 from atest.test_runners import event_handler
-from pyfakefs import fake_filesystem_unittest
 
 # pylint: disable=protected-access
 # pylint: disable=invalid-name
 # TODO(147567606): Replace {serial} with {extra_args} for general extra
 # arguments testing.
-BG_UPLOAD_ARGS = (
-    '--template:map reporters=template/reporters/atest_proto_reporter '
-    '--proto-output-file %s '
-    '--no-use-delimited-api '
-) % os.path.join(uc.TEST_INFO_DIR, constants.ATEST_TEST_RECORD_PROTO)
 RUN_CMD_ARGS = (
     '--log-level-display VERBOSE --log-level VERBOSE --remove-module-buffering'
     '{device_early_release}{serial}'
@@ -71,9 +58,6 @@ LOG_ARGS = atf_tr.AtestTradefedTestRunner._LOG_ARGS.format(
     log_root_option_name=constants.LOG_ROOT_OPTION_NAME,
     log_ext_option=constants.LOG_SAVER_EXT_OPTION,
     log_path=os.path.join(uc.TEST_INFO_DIR, atf_tr.LOG_FOLDER_NAME),
-    proto_path=os.path.join(
-        uc.TEST_INFO_DIR, constants.ATEST_TEST_RECORD_PROTO
-    ),
 )
 RUN_ENV_STR = ''
 RUN_CMD = atf_tr.AtestTradefedTestRunner._RUN_CMD.format(
@@ -306,10 +290,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self._global_args = arg_parser.create_atest_arg_parser().parse_args([])
     self._global_args.device_count_config = 0
     mock.patch.object(atest_configs, 'GLOBAL_ARGS', self._global_args).start()
-    mock.patch(
-        'atest.logstorage.logstorage_utils.is_background_upload_enabled',
-        return_value=False,
-    ).start()
 
   def tearDown(self):
     mock.patch.stopall()
@@ -761,27 +741,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
     self.assertIn('--result_arg', run_command[0].split())
 
-  @mock.patch(
-      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
-      return_value=True,
-  )
-  @mock.patch.object(
-      atf_tr.AtestTradefedTestRunner,
-      '_is_all_tests_parameter_auto_enabled',
-      return_value=False,
-  )
-  @mock.patch('os.environ.get', return_value=None)
-  @mock.patch('atest.atest_utils.get_result_server_args')
-  def test_generate_run_commands_with_background_upload_enabled(
-      self, mock_resultargs, _, _mock_all, _bg_enabled
-  ):
-    """Test generate_run_commands with background upload enabled."""
-    mock_resultargs.return_value = []
-    run_command = self.tr.generate_run_commands([], {})
-
-    for arg in BG_UPLOAD_ARGS.split():
-      self.assertIn(arg, run_command[0].split())
-
   def _setup_mock_upload(self):
     mock_thread = mock.Mock()
     self.tr._upload_thread = mock_thread
@@ -821,49 +780,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     self.assertEqual(inv, 'inv')
     self.assertIsNone(self.tr._upload_thread)
     mock_thread.join.assert_called_once_with()
-
-  @mock.patch(
-      'atest.logstorage.logstorage_utils.is_upload_enabled',
-      return_value=False,
-  )
-  @mock.patch(
-      'atest.logstorage.logstorage_utils.is_background_upload_enabled',
-      return_value=True,
-  )
-  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_get_upload_flow_result')
-  @mock.patch.object(
-      atf_tr.AtestTradefedTestRunner, 'run_tests_pretty', return_value=0
-  )
-  @mock.patch('atest.logstorage.background_uploader.start')
-  @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_handle_native_tests')
-  @mock.patch.object(
-      atf_tr.AtestTradefedTestRunner, '_start_upload_flow_thread'
-  )
-  def test_run_tests_background_upload_not_ready(
-      self,
-      mock_start_thread,
-      mock_handle_native,
-      mock_bg_start,
-      mock_run_pretty,
-      mock_get_result,
-      mock_bg_enabled,
-      mock_upload_enabled,
-  ):
-    """Test run_tests skips upload when setup is not ready."""
-    mock_reporter = mock.Mock()
-    mock_thread = mock.Mock()
-    self.tr._upload_thread = mock_thread
-
-    # Simulate setup not ready: thread stays alive, returns None
-    mock_thread.is_alive.return_value = True
-    mock_get_result.return_value = (None, None)
-
-    self.tr.run_tests([MODULE2_INFO], {}, mock_reporter)
-
-    # Verify _get_upload_flow_result called with block=False
-    mock_get_result.assert_called_once_with({}, block=False)
-    # Verify background uploader NOT started
-    mock_bg_start.assert_not_called()
 
   @mock.patch(
       'atest.test_runners.atest_tf_test_runner.is_log_upload_enabled',
@@ -1368,16 +1284,6 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
             )
         ],
     )
-
-  @mock.patch.object(background_uploader, 'start')
-  def test_start_background_uploader(self, mock_start):
-    """Test background_uploader.start is called."""
-    extra_args = {constants.INVOCATION_ID: 'I123'}
-    run_id = 'run-id'
-
-    background_uploader.start(self.tr.results_dir, run_id, extra_args)
-
-    mock_start.assert_called_once_with(self.tr.results_dir, run_id, extra_args)
 
   def test_is_parameter_auto_enabled_cfg(self):
     """Test _is_parameter_auto_enabled_cfg method."""

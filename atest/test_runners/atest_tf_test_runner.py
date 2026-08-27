@@ -30,7 +30,6 @@ import re
 import select
 import shutil
 import socket
-import sys
 import threading
 import time
 from typing import Any, Dict, List, Set, Tuple
@@ -46,7 +45,6 @@ from atest.acme import acme_utils
 from atest.atest_enum import DetectType, ExitCode
 from atest.coverage import coverage
 from atest.crystalball import perf_mode
-from atest.logstorage import background_uploader
 from atest.logstorage import logstorage_utils
 from atest.metrics import metrics
 from atest.test_finders import test_finder_utils
@@ -227,9 +225,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
         'log_root_option_name': constants.LOG_ROOT_OPTION_NAME,
         'log_ext_option': constants.LOG_SAVER_EXT_OPTION,
         'log_path': self.log_path,
-        'proto_path': os.path.join(
-            self.results_dir, constants.ATEST_TEST_RECORD_PROTO
-        ),
     }
     self.run_cmd_dict = {
         'env': '',
@@ -401,18 +396,15 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
 
     creds, inv = None, None
     daemon_port = extra_args.get(constants.BACKGROUND_UPLOAD_DAEMON_PORT)
-    if not daemon_port:
-      if logstorage_utils.is_upload_enabled(extra_args):
-        # Start upload flow early to ensure
-        # INVOCATION_ID is set for generate_run_commands.
-        self._start_upload_flow_thread(extra_args, invocation_properties)
-        creds, inv = self._get_upload_flow_result(extra_args, block=True)
-        metrics.LocalDetectEvent(
-            detect_type=DetectType.UPLOAD_FLOW_MS,
-            result=int((time.time() - upload_start) * 1000),
-        )
-      elif logstorage_utils.is_background_upload_enabled(extra_args):
-        self._start_upload_flow_thread(extra_args, invocation_properties)
+    if not daemon_port and logstorage_utils.is_upload_enabled(extra_args):
+      # Start upload flow early to ensure
+      # INVOCATION_ID is set for generate_run_commands.
+      self._start_upload_flow_thread(extra_args, invocation_properties)
+      creds, inv = self._get_upload_flow_result(extra_args, block=True)
+      metrics.LocalDetectEvent(
+          detect_type=DetectType.UPLOAD_FLOW_MS,
+          result=int((time.time() - upload_start) * 1000),
+      )
 
     try:
       verify_key = atest_utils.get_verify_key(
@@ -452,19 +444,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
           )
         finally:
           logging.disable(logging.NOTSET)
-
-      if not daemon_port and logstorage_utils.is_background_upload_enabled(
-          extra_args
-      ):
-        _, inv = self._get_upload_flow_result(extra_args, block=False)
-        if inv:
-          reporter.test_result_link = (
-              constants.RESULT_LINK % inv['invocationId']
-          )
-          reporter.is_background_upload = True
-          background_uploader.start(
-              self.results_dir, metrics.get_run_id(), extra_args
-          )
     return result
 
   def run_tests_raw(self, test_infos, extra_args, reporter):
@@ -1154,15 +1133,6 @@ class AtestTradefedTestRunner(trb.TestRunnerBase):
       test_args.append(
           '--stub-build-target %s' % extra_args[constants.BUILD_TARGET]
       )
-
-    if logstorage_utils.is_background_upload_enabled(extra_args):
-      test_args.extend([
-          '--template:map',
-          'reporters=template/reporters/atest_proto_reporter',
-          '--proto-output-file',
-          self.log_args['proto_path'],
-          '--no-use-delimited-api',
-      ])
 
     for info in test_infos:
       if atest_utils.get_test_and_mainline_modules(info.test_name):

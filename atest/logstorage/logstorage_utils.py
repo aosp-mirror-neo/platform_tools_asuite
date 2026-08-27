@@ -115,17 +115,6 @@ def is_upload_enabled(args: dict[str, str]) -> bool:
   return update_upload_preference(args)
 
 
-def is_background_upload_enabled(args: dict[str, str]) -> bool:
-  """Determines whether background log uploading is enabled."""
-  # Background upload can handle its own credential fetching via GCPHelper,
-  # so we only need to check if the basic configuration is available.
-  if not rollout_control.background_result_upload.is_enabled():
-    return False
-  if not is_credential_available():
-    return False
-  return not is_upload_enabled(args)
-
-
 def do_upload_flow(
     extra_args: dict[str, str], invocation_properties: dict[str, str] = None
 ) -> tuple[Any, dict[str, Any]]:
